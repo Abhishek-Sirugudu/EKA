@@ -5,7 +5,7 @@ import com.mudassirshahzad.eka.domain.retrieval.model.RetrievalOptions;
 import com.mudassirshahzad.eka.domain.retrieval.model.RetrievalResult;
 import com.mudassirshahzad.eka.domain.retrieval.model.RetrievedChunk;
 import com.mudassirshahzad.eka.domain.shared.TenantId;
-import com.mudassirshahzad.eka.infrastructure.retrieval.postgres.exception.Bm25RetrievalException;
+import com.mudassirshahzad.eka.infrastructure.retrieval.postgres.exception.TsRankRetrievalException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,28 +29,28 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-// Mockito matches NamedParameterJdbcTemplate.query(..) — a generic method — through the raw
+// Mockito matches NamedParameterJdbcTemplate.query(..) â€” a generic method â€” through the raw
 // RowMapper.class literal, which javac reports as an unchecked invocation at every one of the
 // ~10 stub/verify sites below. Suppressed once at the class rather than repeated per method:
 // there is no type-safety question to answer here, only a limitation of expressing a generic
 // matcher as a class literal, and a per-method annotation would just be noise on every test.
 @SuppressWarnings("unchecked")
-class PostgresBm25RetrievalAdapterTest {
+class PostgresTsRankRetrievalAdapterTest {
 
     @Mock private NamedParameterJdbcTemplate jdbcTemplate;
 
-    private Bm25MetadataFilterTranslator   translator;
-    private PostgresBm25RetrievalAdapter   adapter;
+    private TsRankMetadataFilterTranslator   translator;
+    private PostgresTsRankRetrievalAdapter   adapter;
 
     private final TenantId tenantId = TenantId.generate();
 
     @BeforeEach
     void setUp() {
-        translator = new Bm25MetadataFilterTranslator();
-        adapter    = new PostgresBm25RetrievalAdapter(jdbcTemplate, translator);
+        translator = new TsRankMetadataFilterTranslator();
+        adapter    = new PostgresTsRankRetrievalAdapter(jdbcTemplate, translator);
     }
 
-    // ── Empty result paths ────────────────────────────────────────────────────
+    // â”€â”€ Empty result paths â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_returnsEmptyResultWhenDatabaseReturnsNoRows() {
@@ -59,7 +59,7 @@ class PostgresBm25RetrievalAdapterTest {
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE, RetrievalOptions.DEFAULT);
 
         assertThat(result.hasResults()).isFalse();
-        assertThat(result.metadata().strategy()).isEqualTo("bm25");
+        assertThat(result.metadata().strategy()).isEqualTo("ts_rank");
     }
 
     @Test
@@ -71,12 +71,12 @@ class PostgresBm25RetrievalAdapterTest {
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE,
                 RetrievalOptions.of(10, 1.0));
 
-        // After normalization the single result scores 1.0, which equals minimumScore — included.
+        // After normalization the single result scores 1.0, which equals minimumScore â€” included.
         // Use a threshold above 1.0 equivalent via a second call.
         assertThat(result.hasResults()).isTrue(); // single result always normalizes to 1.0
     }
 
-    // ── Successful retrieval ──────────────────────────────────────────────────
+    // â”€â”€ Successful retrieval â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_mapsChunkIdDocumentIdTenantIdAndContentCorrectly() {
@@ -143,7 +143,7 @@ class PostgresBm25RetrievalAdapterTest {
                 assertThat(item.score()).isBetween(0.0, 1.0));
     }
 
-    // ── Rank assignment ───────────────────────────────────────────────────────
+    // â”€â”€ Rank assignment â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_assignsZeroBasedRankMatchingDatabaseOrder() {
@@ -169,8 +169,8 @@ class PostgresBm25RetrievalAdapterTest {
                 row(id1, did, tenantId.value(), "minimal", 0.1),
                 row(id2, did, tenantId.value(), "good",    0.8)));
 
-        // minimumScore=0.85: after normalization 0.9→1.0, 0.1→0.111, 0.8→0.889
-        // scores: 1.0, 0.111, 0.889 — item 1 filtered out
+        // minimumScore=0.85: after normalization 0.9â†’1.0, 0.1â†’0.111, 0.8â†’0.889
+        // scores: 1.0, 0.111, 0.889 â€” item 1 filtered out
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE,
                 RetrievalOptions.of(10, 0.85));
 
@@ -181,7 +181,7 @@ class PostgresBm25RetrievalAdapterTest {
     @Test
     void retrieve_includesResultAtExactMinimumScoreBoundary() {
         UUID did = UUID.randomUUID();
-        // Only result — normalizes to 1.0 exactly
+        // Only result â€” normalizes to 1.0 exactly
         givenJdbcReturns(List.of(row(UUID.randomUUID(), did, tenantId.value(), "content", 0.5)));
 
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE,
@@ -191,7 +191,7 @@ class PostgresBm25RetrievalAdapterTest {
         assertThat(result.items().get(0).score()).isEqualTo(1.0);
     }
 
-    // ── Tenant isolation ──────────────────────────────────────────────────────
+    // â”€â”€ Tenant isolation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_alwaysBindsTenantIdAsNamedParameter() {
@@ -216,7 +216,7 @@ class PostgresBm25RetrievalAdapterTest {
         assertThat(captor.getValue().getValue("tenantId")).isEqualTo(tenantId.value());
     }
 
-    // ── RetrievalOptions ──────────────────────────────────────────────────────
+    // â”€â”€ RetrievalOptions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_bindsTopKFromOptionsToJdbcParameter() {
@@ -244,7 +244,7 @@ class PostgresBm25RetrievalAdapterTest {
         assertThat(result.items().get(0).content()).isEqualTo("high");
     }
 
-    // ── Metadata filtering ────────────────────────────────────────────────────
+    // â”€â”€ Metadata filtering â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_appendsDepartmentFilterToSql() {
@@ -316,7 +316,7 @@ class PostgresBm25RetrievalAdapterTest {
         assertThat(sqlCaptor.getValue()).doesNotContain("unknownKey");
     }
 
-    // ── SearchMetadata ────────────────────────────────────────────────────────
+    // â”€â”€ SearchMetadata â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_setsStrategyToBm25InMetadata() {
@@ -325,7 +325,7 @@ class PostgresBm25RetrievalAdapterTest {
 
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE, RetrievalOptions.DEFAULT);
 
-        assertThat(result.metadata().strategy()).isEqualTo("bm25");
+        assertThat(result.metadata().strategy()).isEqualTo("ts_rank");
     }
 
     @Test
@@ -335,7 +335,7 @@ class PostgresBm25RetrievalAdapterTest {
                 row(UUID.randomUUID(), did, tenantId.value(), "a", 1.0),
                 row(UUID.randomUUID(), did, tenantId.value(), "b", 0.05)));
 
-        // minimumScore=0.5 → second item (normalized: 0.05) is filtered
+        // minimumScore=0.5 â†’ second item (normalized: 0.05) is filtered
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE,
                 RetrievalOptions.of(10, 0.5));
 
@@ -351,14 +351,14 @@ class PostgresBm25RetrievalAdapterTest {
         assertThat(result.metadata().latencyMs()).isGreaterThanOrEqualTo(0);
     }
 
-    // ── Error handling ────────────────────────────────────────────────────────
+    // â”€â”€ Error handling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
-    void retrieve_translatesJdbcExceptionToBm25RetrievalException() {
+    void retrieve_translatesJdbcExceptionToTsRankRetrievalException() {
         when(jdbcTemplate.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
                 .thenThrow(new RuntimeException("PostgreSQL connection refused"));
 
-        assertThatExceptionOfType(Bm25RetrievalException.class)
+        assertThatExceptionOfType(TsRankRetrievalException.class)
                 .isThrownBy(() -> adapter.retrieve("query", tenantId, MetadataFilter.NONE, RetrievalOptions.DEFAULT));
     }
 
@@ -368,19 +368,33 @@ class PostgresBm25RetrievalAdapterTest {
         when(jdbcTemplate.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
                 .thenThrow(cause);
 
-        assertThatExceptionOfType(Bm25RetrievalException.class)
+        assertThatExceptionOfType(TsRankRetrievalException.class)
                 .isThrownBy(() -> adapter.retrieve("query", tenantId, MetadataFilter.NONE, RetrievalOptions.DEFAULT))
                 .withCause(cause);
     }
 
-    // ── Helper ───────────────────────────────────────────────────────────────
+    @Test
+    void retrieve_sqlMatchesGinIndexExpressionAndEnforcesIndexedStatus() {
+        givenJdbcReturns(List.of());
+        org.mockito.ArgumentCaptor<String> sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
 
-    private void givenJdbcReturns(List<Bm25ResultRow> rows) {
+        adapter.retrieve("query", tenantId, MetadataFilter.NONE, RetrievalOptions.DEFAULT);
+
+        verify(jdbcTemplate).query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class));
+        assertThat(sqlCaptor.getValue())
+                .contains("to_tsvector('english', c.content) @@ websearch_to_tsquery('english', :queryText)")
+                .contains("d.status = 'INDEXED'")
+                .contains("d.deleted_at IS NULL");
+    }
+
+    // â”€â”€ Helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+    private void givenJdbcReturns(List<TsRankResultRow> rows) {
         when(jdbcTemplate.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
                 .thenReturn((List) rows);
     }
 
-    private static Bm25ResultRow row(UUID chunkId, UUID documentId, UUID tenantId, String content, double rawScore) {
-        return new Bm25ResultRow(chunkId, documentId, tenantId, content, rawScore);
+    private static TsRankResultRow row(UUID chunkId, UUID documentId, UUID tenantId, String content, double rawScore) {
+        return new TsRankResultRow(chunkId, documentId, tenantId, content, rawScore);
     }
 }

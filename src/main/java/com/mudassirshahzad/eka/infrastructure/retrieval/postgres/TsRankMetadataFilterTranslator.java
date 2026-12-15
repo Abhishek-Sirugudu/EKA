@@ -14,28 +14,28 @@ import java.util.Map;
  *
  * <p>Supported filter keys:
  * <ul>
- *   <li>{@code department} (String) — matched against {@code documents.department}</li>
- *   <li>{@code classification} (String) — matched against {@code documents.classification}</li>
- *   <li>{@code chunkingStrategy} (String) — matched against {@code chunks.chunking_strategy}</li>
- *   <li>{@code tags} (List&lt;String&gt;) — all listed tags must appear in {@code documents.tags};
+ *   <li>{@code department} (String) â€” matched against {@code documents.department}</li>
+ *   <li>{@code classification} (String) â€” matched against {@code documents.classification}</li>
+ *   <li>{@code chunkingStrategy} (String) â€” matched against {@code chunks.chunking_strategy}</li>
+ *   <li>{@code tags} (List&lt;String&gt;) â€” all listed tags must appear in {@code documents.tags};
  *       each tag generates an independent {@code = ANY(d.tags)} predicate</li>
  * </ul>
  *
- * <p>Unknown keys produce a warning and are silently skipped — they do not cause
+ * <p>Unknown keys produce a warning and are silently skipped â€” they do not cause
  * query failure. This keeps the BM25 adapter forward-compatible as the filter
  * vocabulary grows.
  *
  * <p><b>P06.2 note:</b> classification-clearance enforcement (the Authorization Filter) does
  * <em>not</em> live here, deliberately. {@link MetadataFilter} is shared verbatim across every
- * {@code RetrievalPort} adapter by {@code HybridRetrievalAdapter} — a criterion this translator
+ * {@code RetrievalPort} adapter by {@code HybridRetrievalAdapter} â€” a criterion this translator
  * understood but the Weaviate-side translator interpreted as a generic equality match (Weaviate
  * indexes no per-chunk classification property) would silently return zero vector-search results
  * the moment it was populated. Enforcement instead happens once, engine-agnostically, in
- * {@code RetrievalService} after both engines' results are back — see that class.
+ * {@code RetrievalService} after both engines' results are back â€” see that class.
  */
 @Slf4j
 @Component
-class Bm25MetadataFilterTranslator {
+class TsRankMetadataFilterTranslator {
 
     record FilterClause(String sql, Map<String, Object> params) {}
 

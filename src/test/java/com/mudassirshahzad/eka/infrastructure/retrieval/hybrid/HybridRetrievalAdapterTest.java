@@ -10,7 +10,7 @@ import com.mudassirshahzad.eka.domain.retrieval.model.SearchMetadata;
 import com.mudassirshahzad.eka.domain.retrieval.port.RetrievalPort;
 import com.mudassirshahzad.eka.domain.shared.TenantId;
 import com.mudassirshahzad.eka.infrastructure.retrieval.hybrid.exception.HybridRetrievalException;
-import com.mudassirshahzad.eka.infrastructure.retrieval.postgres.exception.Bm25RetrievalException;
+import com.mudassirshahzad.eka.infrastructure.retrieval.postgres.exception.TsRankRetrievalException;
 import com.mudassirshahzad.eka.infrastructure.retrieval.weaviate.exception.RetrievalAdapterException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +44,7 @@ class HybridRetrievalAdapterTest {
         adapter = new HybridRetrievalAdapter(vectorPort, bm25Port);
     }
 
-    // ── Happy path: both engines succeed ─────────────────────────────────────
+    // â”€â”€ Happy path: both engines succeed â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_combinesResultsFromBothEngines() {
@@ -106,7 +106,7 @@ class HybridRetrievalAdapterTest {
         assertThat(result.metadata().latencyMs()).isGreaterThanOrEqualTo(0);
     }
 
-    // ── Empty results ─────────────────────────────────────────────────────────
+    // â”€â”€ Empty results â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_returnsEmptyCombinedResult_whenBothEnginesReturnEmpty() {
@@ -122,7 +122,7 @@ class HybridRetrievalAdapterTest {
         assertThat(result.metadata().strategy()).isEqualTo("hybrid");
     }
 
-    // ── Partial failure: one engine fails ─────────────────────────────────────
+    // â”€â”€ Partial failure: one engine fails â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_succeedsWithBm25Only_whenVectorFails() {
@@ -135,7 +135,7 @@ class HybridRetrievalAdapterTest {
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE, options);
 
         assertThat(result.items()).containsExactly(bm25Chunk);
-        assertThat(result.metadata().strategy()).isEqualTo("hybrid:bm25-only");
+        assertThat(result.metadata().strategy()).isEqualTo("hybrid:ts_rank-only");
     }
 
     @Test
@@ -144,7 +144,7 @@ class HybridRetrievalAdapterTest {
         when(vectorPort.retrieve(any(), any(), any(), any()))
                 .thenReturn(resultOf(vectorChunk, "vector"));
         when(bm25Port.retrieve(any(), any(), any(), any()))
-                .thenThrow(new Bm25RetrievalException("PostgreSQL unavailable", null));
+                .thenThrow(new TsRankRetrievalException("PostgreSQL unavailable", null));
 
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE, options);
 
@@ -161,7 +161,7 @@ class HybridRetrievalAdapterTest {
 
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE, options);
 
-        assertThat(result.metadata().strategy()).isEqualTo("hybrid:bm25-only");
+        assertThat(result.metadata().strategy()).isEqualTo("hybrid:ts_rank-only");
     }
 
     @Test
@@ -169,21 +169,21 @@ class HybridRetrievalAdapterTest {
         when(vectorPort.retrieve(any(), any(), any(), any()))
                 .thenReturn(RetrievalResult.empty("vector", 1L, "query"));
         when(bm25Port.retrieve(any(), any(), any(), any()))
-                .thenThrow(new Bm25RetrievalException("timeout", null));
+                .thenThrow(new TsRankRetrievalException("timeout", null));
 
         RetrievalResult result = adapter.retrieve("query", tenantId, MetadataFilter.NONE, options);
 
         assertThat(result.metadata().strategy()).isEqualTo("hybrid:vector-only");
     }
 
-    // ── Total failure ─────────────────────────────────────────────────────────
+    // â”€â”€ Total failure â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_throwsHybridRetrievalException_whenBothFail() {
         when(vectorPort.retrieve(any(), any(), any(), any()))
                 .thenThrow(new RetrievalAdapterException("Weaviate down", null));
         when(bm25Port.retrieve(any(), any(), any(), any()))
-                .thenThrow(new Bm25RetrievalException("Postgres down", null));
+                .thenThrow(new TsRankRetrievalException("Postgres down", null));
 
         assertThatThrownBy(() -> adapter.retrieve("query", tenantId, MetadataFilter.NONE, options))
                 .isInstanceOf(HybridRetrievalException.class)
@@ -195,7 +195,7 @@ class HybridRetrievalAdapterTest {
         when(vectorPort.retrieve(any(), any(), any(), any()))
                 .thenThrow(new RetrievalAdapterException("down", null));
         when(bm25Port.retrieve(any(), any(), any(), any()))
-                .thenThrow(new Bm25RetrievalException("down", null));
+                .thenThrow(new TsRankRetrievalException("down", null));
 
         assertThatThrownBy(() -> adapter.retrieve("query", tenantId, MetadataFilter.NONE, options))
                 .isInstanceOf(HybridRetrievalException.class);
@@ -204,7 +204,7 @@ class HybridRetrievalAdapterTest {
         verify(bm25Port).retrieve(any(), any(), any(), any());
     }
 
-    // ── Duplicate handling ────────────────────────────────────────────────────
+    // â”€â”€ Duplicate handling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_doesNotDeduplicateBeforeReturning() {
@@ -221,7 +221,7 @@ class HybridRetrievalAdapterTest {
         assertThat(result.items().stream().filter(c -> c.chunkId().equals(sharedId))).hasSize(2);
     }
 
-    // ── Propagates parameters ────────────────────────────────────────────────
+    // â”€â”€ Propagates parameters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_passesQueryTextToBothEngines() {
@@ -251,11 +251,11 @@ class HybridRetrievalAdapterTest {
         verify(bm25Port).retrieve(any(), eq(tenantId), eq(filter), eq(options));
     }
 
-    // ── Sequential execution ──────────────────────────────────────────────────
+    // â”€â”€ Sequential execution â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Test
     void retrieve_doesNotCallBm25_ifNotNeededAfterVectorFails() {
-        // BM25 IS still called even if vector fails — verify sequential execution
+        // BM25 IS still called even if vector fails â€” verify sequential execution
         when(vectorPort.retrieve(any(), any(), any(), any()))
                 .thenThrow(new RetrievalAdapterException("timeout", null));
         when(bm25Port.retrieve(any(), any(), any(), any()))
@@ -267,7 +267,7 @@ class HybridRetrievalAdapterTest {
         verify(bm25Port).retrieve(any(), any(), any(), any());
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
+    // â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     private RetrievedChunk chunk(int rank) {
         return new RetrievedChunk(

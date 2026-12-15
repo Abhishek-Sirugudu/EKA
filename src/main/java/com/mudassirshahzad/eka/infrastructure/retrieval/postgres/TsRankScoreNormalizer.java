@@ -3,8 +3,8 @@ package com.mudassirshahzad.eka.infrastructure.retrieval.postgres;
 /**
  * Normalizes raw PostgreSQL {@code ts_rank} scores to {@code [0.0, 1.0]}.
  *
- * <h3>Algorithm — max-normalization</h3>
- * <p>For a result set with raw scores {@code [s₀, s₁, …, sₙ₋₁]}:
+ * <h3>Algorithm â€” max-normalization</h3>
+ * <p>For a result set with raw scores {@code [sâ‚€, sâ‚, â€¦, sâ‚™â‚‹â‚]}:
  * <pre>
  *   normalized_i = s_i / max(s)     if max(s) &gt; 0
  *   normalized_i = 0.0              if max(s) &le; 0
@@ -23,13 +23,13 @@ package com.mudassirshahzad.eka.infrastructure.retrieval.postgres;
  * <p>{@code ts_rank} scores are theoretically unbounded, though they rarely
  * exceed {@code 1.0} in practice with the default normalization option. This
  * class treats them as unbounded (divides by the empirical maximum) rather than
- * assuming they are already in {@code [0, 1]} — see
+ * assuming they are already in {@code [0, 1]} â€” see
  * {@link com.mudassirshahzad.eka.infrastructure.retrieval.weaviate.RetrievedChunkMapper#clampToUnitRange}
  * for the contrast with the Weaviate adapter's clamp-only approach.
  */
-class Bm25ScoreNormalizer {
+class TsRankScoreNormalizer {
 
-    private Bm25ScoreNormalizer() {}
+    private TsRankScoreNormalizer() {}
 
     /**
      * Returns a parallel array of max-normalized scores in {@code [0.0, 1.0]}.

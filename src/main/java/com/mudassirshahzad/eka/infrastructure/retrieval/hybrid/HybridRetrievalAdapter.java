@@ -32,7 +32,7 @@ import java.util.List;
  * engine's results are used. Only when <em>both</em> engines fail is a
  * {@link HybridRetrievalException} thrown. The {@link SearchMetadata#strategy()} field
  * in the result reflects the degraded mode ({@code "hybrid:vector-only"} or
- * {@code "hybrid:bm25-only"}) so that downstream consumers and monitoring can detect it.
+ * {@code "hybrid:ts_rank-only"}) so that downstream consumers and monitoring can detect it.
  *
  * <h3>Duplicate handling</h3>
  * <p>Chunks found by both engines appear twice in the concatenated result list. Duplicate
@@ -43,7 +43,7 @@ import java.util.List;
  * <h3>SearchMetadata</h3>
  * <p>{@code totalHits} reflects the combined pre-deduplication count from both engines.
  * {@code latencyMs} covers the full sequential retrieval wall-clock time.
- * {@code strategy} is {@code "hybrid"} (or a degraded variant) — the RRF ranking step
+ * {@code strategy} is {@code "hybrid"} (or a degraded variant) â€” the RRF ranking step
  * that follows in {@link com.mudassirshahzad.eka.application.retrieval.RetrievalService}
  * preserves this metadata unchanged in the final result.
  */
@@ -54,16 +54,16 @@ public class HybridRetrievalAdapter implements RetrievalPort {
 
     private static final String STRATEGY_HYBRID       = "hybrid";
     private static final String STRATEGY_VECTOR_ONLY  = "hybrid:vector-only";
-    private static final String STRATEGY_BM25_ONLY    = "hybrid:bm25-only";
+    private static final String STRATEGY_TS_RANK_ONLY    = "hybrid:ts_rank-only";
 
     private final RetrievalPort vectorRetrievalPort;
-    private final RetrievalPort bm25RetrievalPort;
+    private final RetrievalPort tsRankRetrievalPort;
 
     public HybridRetrievalAdapter(
             @Qualifier("vectorRetrieval") RetrievalPort vectorRetrievalPort,
-            @Qualifier("bm25Retrieval")   RetrievalPort bm25RetrievalPort) {
+            @Qualifier("tsRankRetrieval")   RetrievalPort tsRankRetrievalPort) {
         this.vectorRetrievalPort = vectorRetrievalPort;
-        this.bm25RetrievalPort   = bm25RetrievalPort;
+        this.tsRankRetrievalPort   = tsRankRetrievalPort;
     }
 
     @Override
@@ -75,7 +75,7 @@ public class HybridRetrievalAdapter implements RetrievalPort {
 
         long startNano = System.nanoTime();
 
-        // ── Vector retrieval ─────────────────────────────────────────────────
+        // â”€â”€ Vector retrieval â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         List<RetrievedChunk> vectorChunks;
         boolean vectorSucceeded;
         try {
@@ -90,11 +90,11 @@ public class HybridRetrievalAdapter implements RetrievalPort {
             vectorSucceeded = false;
         }
 
-        // ── BM25 retrieval ───────────────────────────────────────────────────
+        // â”€â”€ BM25 retrieval â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         List<RetrievedChunk> bm25Chunks;
         boolean bm25Succeeded;
         try {
-            RetrievalResult bm25Result = bm25RetrievalPort.retrieve(queryText, tenantId, filter, options);
+            RetrievalResult bm25Result = tsRankRetrievalPort.retrieve(queryText, tenantId, filter, options);
             bm25Chunks    = bm25Result.items();
             bm25Succeeded = true;
             log.debug("Hybrid[bm25]: tenant={} hits={}", tenantId, bm25Chunks.size());
@@ -111,7 +111,7 @@ public class HybridRetrievalAdapter implements RetrievalPort {
                     + ". At least one engine must succeed.");
         }
 
-        // ── Concatenate — duplicates resolved by downstream RRF ──────────────
+        // â”€â”€ Concatenate â€” duplicates resolved by downstream RRF â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         List<RetrievedChunk> combined = new ArrayList<>(vectorChunks.size() + bm25Chunks.size());
         combined.addAll(vectorChunks);
         combined.addAll(bm25Chunks);
@@ -128,6 +128,6 @@ public class HybridRetrievalAdapter implements RetrievalPort {
     private static String effectiveStrategy(boolean vectorOk, boolean bm25Ok) {
         if (vectorOk && bm25Ok) return STRATEGY_HYBRID;
         if (vectorOk)           return STRATEGY_VECTOR_ONLY;
-        return                         STRATEGY_BM25_ONLY;
+        return                         STRATEGY_TS_RANK_ONLY;
     }
 }

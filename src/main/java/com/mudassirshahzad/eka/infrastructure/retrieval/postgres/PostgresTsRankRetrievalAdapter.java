@@ -9,8 +9,8 @@ import com.mudassirshahzad.eka.domain.retrieval.model.RetrievedChunk;
 import com.mudassirshahzad.eka.domain.retrieval.model.SearchMetadata;
 import com.mudassirshahzad.eka.domain.retrieval.port.RetrievalPort;
 import com.mudassirshahzad.eka.domain.shared.TenantId;
-import com.mudassirshahzad.eka.infrastructure.retrieval.postgres.Bm25MetadataFilterTranslator.FilterClause;
-import com.mudassirshahzad.eka.infrastructure.retrieval.postgres.exception.Bm25RetrievalException;
+import com.mudassirshahzad.eka.infrastructure.retrieval.postgres.TsRankMetadataFilterTranslator.FilterClause;
+import com.mudassirshahzad.eka.infrastructure.retrieval.postgres.exception.TsRankRetrievalException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -30,37 +30,37 @@ import java.util.UUID;
  * over the existing GIN index {@code idx_chunks_fts}. Results are ordered by descending rank
  * score before the {@code LIMIT} is applied, so the {@code rank} field on each
  * {@link RetrievedChunk} reflects the raw database ordering (0-based, non-consecutive after
- * minimumScore filtering — consistent with the {@link RetrievalPort} contract).
+ * minimumScore filtering â€” consistent with the {@link RetrievalPort} contract).
  *
  * <h3>Score normalization</h3>
  * <p>{@code ts_rank} scores are unbounded. This adapter applies
  * <strong>max-normalization</strong>: each score is divided by the maximum score
  * in the result set, mapping the highest-scoring result to {@code 1.0} and all others
- * proportionally below. See {@link Bm25ScoreNormalizer} for the full algorithm and
- * rationale. This is explicitly <em>not</em> a clamp — see
+ * proportionally below. See {@link TsRankScoreNormalizer} for the full algorithm and
+ * rationale. This is explicitly <em>not</em> a clamp â€” see
  * {@link com.mudassirshahzad.eka.infrastructure.retrieval.weaviate.RetrievedChunkMapper#clampToUnitRange}.
  *
  * <h3>Tenant isolation</h3>
  * <p>The SQL always includes {@code AND c.tenant_id = :tenantId}. This predicate is
- * part of the fixed query skeleton — it cannot be removed or overridden by the caller's
+ * part of the fixed query skeleton â€” it cannot be removed or overridden by the caller's
  * {@link MetadataFilter}. Cross-tenant data leakage is architecturally impossible.
  *
  * <h3>Stop-word queries</h3>
  * <p>{@code websearch_to_tsquery} silently discards stop words (e.g. "the", "is").
  * If all words in the query are stop words, the function returns an empty tsquery,
- * which matches nothing — the adapter returns an empty result rather than throwing.
+ * which matches nothing â€” the adapter returns an empty result rather than throwing.
  */
 @Slf4j
-@Qualifier("bm25Retrieval")
+@Qualifier("tsRankRetrieval")
 @Component
 @RequiredArgsConstructor
-public class PostgresBm25RetrievalAdapter implements RetrievalPort {
+public class PostgresTsRankRetrievalAdapter implements RetrievalPort {
 
-    private static final String STRATEGY = "bm25";
+    private static final String STRATEGY = "ts_rank";
 
     /**
      * Fixed SQL skeleton. The tenant predicate and the FTS match predicate are
-     * always present. Dynamic filter clauses from {@link Bm25MetadataFilterTranslator}
+     * always present. Dynamic filter clauses from {@link TsRankMetadataFilterTranslator}
      * are appended before {@code ORDER BY}.
      *
      * <p>The {@code @@ websearch_to_tsquery} predicate activates the GIN index
@@ -90,7 +90,7 @@ public class PostgresBm25RetrievalAdapter implements RetrievalPort {
     private static final String ORDER_AND_LIMIT = " ORDER BY rank_score DESC LIMIT :topK";
 
     private final NamedParameterJdbcTemplate   jdbcTemplate;
-    private final Bm25MetadataFilterTranslator translator;
+    private final TsRankMetadataFilterTranslator translator;
 
     @Override
     public RetrievalResult retrieve(
@@ -110,16 +110,16 @@ public class PostgresBm25RetrievalAdapter implements RetrievalPort {
                 .addValue("topK", options.topK());
         params.addValues(filterClause.params());
 
-        List<Bm25ResultRow> rows;
+        List<TsRankResultRow> rows;
         try {
-            rows = jdbcTemplate.query(sql, params, (rs, rowNum) -> new Bm25ResultRow(
+            rows = jdbcTemplate.query(sql, params, (rs, rowNum) -> new TsRankResultRow(
                     rs.getObject("id", UUID.class),
                     rs.getObject("document_id", UUID.class),
                     rs.getObject("tenant_id", UUID.class),
                     rs.getString("content"),
                     rs.getDouble("rank_score")));
         } catch (Exception ex) {
-            throw new Bm25RetrievalException(
+            throw new TsRankRetrievalException(
                     "BM25 retrieval failed for tenant=" + tenantId, ex);
         }
 
@@ -130,12 +130,12 @@ public class PostgresBm25RetrievalAdapter implements RetrievalPort {
             return RetrievalResult.empty(STRATEGY, latencyMs, queryText);
         }
 
-        double[] rawScores = rows.stream().mapToDouble(Bm25ResultRow::rawScore).toArray();
-        double[] normalized = Bm25ScoreNormalizer.normalize(rawScores);
+        double[] rawScores = rows.stream().mapToDouble(TsRankResultRow::rawScore).toArray();
+        double[] normalized = TsRankScoreNormalizer.normalize(rawScores);
 
         List<RetrievedChunk> chunks = new ArrayList<>();
         for (int rawRank = 0; rawRank < rows.size(); rawRank++) {
-            Bm25ResultRow row = rows.get(rawRank);
+            TsRankResultRow row = rows.get(rawRank);
             double score = normalized[rawRank];
             if (score >= options.minimumScore()) {
                 chunks.add(new RetrievedChunk(

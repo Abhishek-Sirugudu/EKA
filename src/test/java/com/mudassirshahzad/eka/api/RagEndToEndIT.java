@@ -60,20 +60,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * The project's first {@code @SpringBootTest} (P05.1) that boots the complete application
  * context (every controller, service, and adapter wired exactly as in production) and drives a
  * real HTTP request through the real dispatcher servlet, the real
- * {@link com.mudassirshahzad.eka.api.config.SecurityConfig} filter chain — real JWT issuance and
- * validation as of P05.2, not the earlier permissive seam — the real {@code RagOrchestrationService},
+ * {@link com.mudassirshahzad.eka.api.config.SecurityConfig} filter chain â€” real JWT issuance and
+ * validation as of P05.2, not the earlier permissive seam â€” the real {@code RagOrchestrationService},
  * and real Postgres persistence (Testcontainers).
  *
- * <p>{@link RetrievalService} and {@link GenerationService} are mocked — not because their
+ * <p>{@link RetrievalService} and {@link GenerationService} are mocked â€” not because their
  * internals are untested (they have their own dedicated unit test suites), but because
  * exercising them for real here would require live Weaviate and Ollama instances, which would
  * make this test slow, flaky, and environment-dependent for no additional coverage: what this
  * test needs to prove is that P05.1's new wiring (orchestrator, REST layer, persistence) is
  * correct, with the already-proven lower pipeline standing in as a trusted collaborator.
  *
- * <p>As of P05.3, this is also the only place the full chain — JWT → authentication →
- * role authorization ({@code AuthorizationInterceptor}) → application (tenant/ownership check,
- * ADR TN01) → real Postgres persistence → response — is exercised together against a real
+ * <p>As of P05.3, this is also the only place the full chain â€” JWT â†’ authentication â†’
+ * role authorization ({@code AuthorizationInterceptor}) â†’ application (tenant/ownership check,
+ * ADR TN01) â†’ real Postgres persistence â†’ response â€” is exercised together against a real
  * database, rather than against mocked collaborators.
  */
 @SpringBootTest
@@ -91,7 +91,7 @@ class RagEndToEndIT {
     @Autowired private ChunkJpaRepository    chunkJpaRepository;
     @Autowired private RefreshTokenRepository refreshTokenRepository;
     @Autowired private AuditLogRepository     auditLogRepository;
-    @Autowired @Qualifier("bm25Retrieval") private RetrievalPort bm25RetrievalPort;
+    @Autowired @Qualifier("tsRankRetrieval") private RetrievalPort tsRankRetrievalPort;
 
     @MockitoBean private RetrievalService  retrievalService;
     @MockitoBean private GenerationService generationService;
@@ -121,7 +121,7 @@ class RagEndToEndIT {
         JsonNode created = objectMapper.readTree(createResult.getResponse().getContentAsString());
         UUID conversationId = UUID.fromString(created.get("id").asText());
 
-        // 2. Send a message — drives the full RAG orchestration path.
+        // 2. Send a message â€” drives the full RAG orchestration path.
         MvcResult messageResult = mockMvc.perform(post("/api/v1/conversations/{id}/messages", conversationId)
                         .header("Authorization", "Bearer " + bearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -136,7 +136,7 @@ class RagEndToEndIT {
         JsonNode answer = objectMapper.readTree(messageResult.getResponse().getContentAsString());
         assertThat(answer.get("totalTokens").asInt()).isEqualTo(77);
 
-        // 3. Fetch the conversation — proves BOTH sides of the turn were actually persisted,
+        // 3. Fetch the conversation â€” proves BOTH sides of the turn were actually persisted,
         //    not just returned in the response.
         mockMvc.perform(get("/api/v1/conversations/{id}", conversationId)
                         .header("Authorization", "Bearer " + bearerToken))
@@ -150,7 +150,7 @@ class RagEndToEndIT {
                         .value(citation.chunkId().value().toString()));
 
         // P05.4: proves the Observation-based orchestration timer (ADR OB02) actually recorded
-        // this real request — not just that the code compiles — and that Spring Boot's own
+        // this real request â€” not just that the code compiles â€” and that Spring Boot's own
         // auto-instrumented http.server.requests metric is active, so "request counts/response
         // times" needs no custom counter of its own.
         assertThat(meterRegistry.find("eka.orchestration").timer()).isNotNull();
@@ -160,8 +160,8 @@ class RagEndToEndIT {
 
     @Test
     void response_carriesCorrelationIdHeader() throws Exception {
-        // P05.4, ADR OB03: every response — including one from a permitAll, unauthenticated
-        // endpoint — carries a correlation ID, proving CorrelationIdFilter runs before Spring
+        // P05.4, ADR OB03: every response â€” including one from a permitAll, unauthenticated
+        // endpoint â€” carries a correlation ID, proving CorrelationIdFilter runs before Spring
         // Security's own filters, not just before JwtAuthenticationFilter.
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
@@ -170,7 +170,7 @@ class RagEndToEndIT {
 
     @Test
     void actuatorHealth_isPubliclyReachable_andReportsUp() throws Exception {
-        // DB is the only health contributor active in the test profile (ollama/weaviate disabled —
+        // DB is the only health contributor active in the test profile (ollama/weaviate disabled â€”
         // see application.yml's test profile block, since no live instances run in tests).
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
@@ -180,7 +180,7 @@ class RagEndToEndIT {
     @Test
     void actuatorInfo_isPubliclyReachable() throws Exception {
         // build.version comes from build-info.properties (springBoot { buildInfo() },
-        // v0.6.1 ADR EX03) — generated from build.gradle's `version` at build time, so this
+        // v0.6.1 ADR EX03) â€” generated from build.gradle's `version` at build time, so this
         // assertion also proves the single-source-of-truth wiring actually works, not just that
         // the endpoint is reachable.
         mockMvc.perform(get("/actuator/info"))
@@ -191,7 +191,7 @@ class RagEndToEndIT {
 
     @Test
     void unauthenticatedRequest_isRejected_realSecurityConfig() throws Exception {
-        // No Authorization header at all — proves P05.2's real JWT-based filter chain is actually
+        // No Authorization header at all â€” proves P05.2's real JWT-based filter chain is actually
         // active end-to-end (not just unit-tested against the filter chain in isolation), and that
         // ADR O05's temporary permissive seam is genuinely gone, not merely superseded on paper.
         mockMvc.perform(get("/api/v1/conversations/{id}", UUID.randomUUID()))
@@ -229,7 +229,7 @@ class RagEndToEndIT {
 
     @Test
     void anotherUserInSameTenant_cannotReadConversation_realDatabaseProof() throws Exception {
-        // Distinct from the cross-tenant case above: same tenant, different owning user — proves
+        // Distinct from the cross-tenant case above: same tenant, different owning user â€” proves
         // ownership scoping (findByIdAndUserId), not the tenant check, is what's rejecting this.
         TenantEntity tenant = persistTenant();
         UserEntity   owner  = persistUser(tenant);
@@ -257,7 +257,7 @@ class RagEndToEndIT {
     void viewerRole_cannotCreateConversation_realFilterChain() throws Exception {
         // The role check itself still happens purely off the token's embedded claims (ADR AZ02),
         // before the controller or the database is reached. A real tenant/user is persisted only
-        // because WP-2 made a live session a precondition of authentication at all (ADR RT01) —
+        // because WP-2 made a live session a precondition of authentication at all (ADR RT01) â€”
         // without one the request would be rejected as unauthenticated (401) and never reach the
         // role check this test exists to prove.
         TenantEntity tenant = persistTenant();
@@ -275,7 +275,7 @@ class RagEndToEndIT {
 
     @Test
     void bootstrapThenLogin_realPasswordHashRoundTrip() throws Exception {
-        // P06.1: proves the real chain, not a mock — bootstrap's PasswordEncoder.encode(...)
+        // P06.1: proves the real chain, not a mock â€” bootstrap's PasswordEncoder.encode(...)
         // output must be verifiable by AuthenticateUserUseCase's real PasswordEncoder.matches(...)
         // on a genuinely separate request, against a real Postgres-persisted row.
         TenantEntity tenant = persistTenant();
@@ -301,7 +301,7 @@ class RagEndToEndIT {
     @Test
     void bootstrap_secondCallOnSameTenant_returnsBadRequest_realDatabaseProof() throws Exception {
         // Proves the "only once per tenant" guard against a real existsByTenantId query, not a
-        // mocked repository — the first call genuinely persists a row the second call must see.
+        // mocked repository â€” the first call genuinely persists a row the second call must see.
         TenantEntity tenant = persistTenant();
 
         mockMvc.perform(post("/api/v1/admin/bootstrap")
@@ -322,7 +322,7 @@ class RagEndToEndIT {
     @Test
     void getDocument_crossTenantAccess_returnsNotFound_realDatabaseProof() throws Exception {
         // Mirrors the conversation cross-tenant proof above, applied to the new document
-        // endpoint — DocumentApplicationService.getDocument is tenant-scoped, not owner-scoped
+        // endpoint â€” DocumentApplicationService.getDocument is tenant-scoped, not owner-scoped
         // (documents are shared tenant knowledge-base content), so this proves the tenant
         // boundary specifically, against a real DocumentRepository/Postgres round trip.
         TenantEntity tenantA   = persistTenant();
@@ -341,7 +341,7 @@ class RagEndToEndIT {
     @Test
     void getDocument_sameTenant_anyRole_isReadable_realDatabaseProof() throws Exception {
         // Confirms the deliberate design (DocumentController Javadoc, P06.1): documents are
-        // tenant-wide readable, not owner-scoped like conversations — any authenticated role in
+        // tenant-wide readable, not owner-scoped like conversations â€” any authenticated role in
         // the same tenant can read another user's uploaded document.
         TenantEntity tenant = persistTenant();
         UserEntity   owner  = persistUser(tenant);
@@ -358,10 +358,10 @@ class RagEndToEndIT {
     @Test
     void getDocument_wrongClassificationForCallerRole_returnsNotFound_realDatabaseProof() throws Exception {
         // The literal Phase 6 exit criterion: "retrieval results are provably scoped by
-        // document-level authorization... a wrong-classification request is denied" — proven
+        // document-level authorization... a wrong-classification request is denied" â€” proven
         // here against a real Postgres row and a real HTTP round trip, not a mock. VIEWER's
         // clearance tops out at INTERNAL (RoleBasedClassificationPolicyAdapter); RESTRICTED is
-        // above it, so the same-tenant, correctly-authenticated caller still gets 404 — identical
+        // above it, so the same-tenant, correctly-authenticated caller still gets 404 â€” identical
         // to the tenant/ownership-mismatch anti-enumeration precedent (ADR OW01), never a 403.
         TenantEntity tenant = persistTenant();
         UserEntity   owner  = persistUser(tenant);
@@ -376,7 +376,7 @@ class RagEndToEndIT {
 
     @Test
     void getDocument_sufficientClearanceForCallerRole_isReadable_realDatabaseProof() throws Exception {
-        // Same RESTRICTED document as above; an ADMIN in the same tenant is cleared to read it —
+        // Same RESTRICTED document as above; an ADMIN in the same tenant is cleared to read it â€”
         // proves denial above is genuinely classification-driven, not merely "always 404."
         TenantEntity tenant = persistTenant();
         UserEntity   owner  = persistUser(tenant);
@@ -393,7 +393,7 @@ class RagEndToEndIT {
     @Test
     void listDocuments_excludesDocumentsAboveCallerClearance_realDatabaseProof() throws Exception {
         // Proves the classification bound is enforced inside the listing query itself (not a
-        // post-fetch filter that would silently break pagination) — a real Postgres row above the
+        // post-fetch filter that would silently break pagination) â€” a real Postgres row above the
         // caller's clearance never appears in the page at all.
         TenantEntity tenant = persistTenant();
         UserEntity   owner  = persistUser(tenant);
@@ -410,7 +410,7 @@ class RagEndToEndIT {
 
     @Test
     void deleteConversation_thenGet_returnsNotFound_realDatabaseProof() throws Exception {
-        // Proves the new DELETE route's soft-delete actually reaches Postgres — a subsequent GET
+        // Proves the new DELETE route's soft-delete actually reaches Postgres â€” a subsequent GET
         // through the real findByIdAndUserId query no longer finds it, not just that DELETE
         // itself returned 204.
         TenantEntity tenant = persistTenant();
@@ -468,7 +468,7 @@ class RagEndToEndIT {
     /**
      * Mints an access token backed by a real session row.
      *
-     * <p>As of WP-2 a signed token is no longer sufficient on its own — {@code JwtAuthenticationFilter}
+     * <p>As of WP-2 a signed token is no longer sufficient on its own â€” {@code JwtAuthenticationFilter}
      * re-checks that the session behind the {@code sid} claim is still active, so a token minted
      * without a persisted session is correctly rejected. Roles stay an explicit parameter rather
      * than being read back from the user row, so each test keeps controlling the role under test.
@@ -513,7 +513,7 @@ class RagEndToEndIT {
     }
 
     /**
-     * Citations carry a real FK to {@code chunks} (see {@code citations_chunk_id_fkey}) — by the
+     * Citations carry a real FK to {@code chunks} (see {@code citations_chunk_id_fkey}) â€” by the
      * time P05.1 is in real use, chunks always come from the already-covered ingestion pipeline
      * (P04.13), so a genuine end-to-end proof seeds one rather than fabricating a random UUID.
      */
@@ -551,7 +551,7 @@ class RagEndToEndIT {
     void logout_killsAnAccessTokenBeforeItExpires_realDatabaseProof() throws Exception {
         // The headline Phase 7 guarantee: "a compromised access token can be revoked without
         // waiting out its expiry." The token below stays cryptographically valid and unexpired
-        // for the whole test — only the session behind it changes.
+        // for the whole test â€” only the session behind it changes.
         TenantEntity tenant = persistTenant();
         UserEntity   user   = persistUser(tenant);
         String       token  = tokenFor(user.getId(), tenant.getId(), Set.of(UserRole.USER));
@@ -657,7 +657,7 @@ class RagEndToEndIT {
                                 """.formatted(stolenRefresh)))
                 .andExpect(status().isUnauthorized());
 
-        // Reuse detection ends every session for that user, including the legitimate client's —
+        // Reuse detection ends every session for that user, including the legitimate client's â€”
         // deliberately disruptive, because at this point one of the two holders is an attacker and
         // the system cannot tell which.
         mockMvc.perform(get("/api/v1/conversations").header("Authorization", "Bearer " + legitimateAccess))
@@ -855,9 +855,9 @@ class RagEndToEndIT {
                 .andExpect(status().isNotFound());
 
         // Tenant 1 BM25 search cannot retrieve Tenant 2's chunks; Tenant 2 can
-        RetrievalResult t1Search = bm25RetrievalPort.retrieve(
+        RetrievalResult t1Search = tsRankRetrievalPort.retrieve(
                 "quantumuniquetenanttwo", TenantId.of(tenant1.getId()), MetadataFilter.NONE, RetrievalOptions.DEFAULT);
-        RetrievalResult t2Search = bm25RetrievalPort.retrieve(
+        RetrievalResult t2Search = tsRankRetrievalPort.retrieve(
                 "quantumuniquetenanttwo", TenantId.of(tenant2.getId()), MetadataFilter.NONE, RetrievalOptions.DEFAULT);
 
         assertThat(t1Search.items()).isEmpty();
