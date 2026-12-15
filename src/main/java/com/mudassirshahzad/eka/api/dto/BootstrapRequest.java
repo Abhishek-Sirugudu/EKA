@@ -2,7 +2,6 @@ package com.mudassirshahzad.eka.api.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
 
 import java.util.UUID;
 
@@ -14,5 +13,5 @@ import java.util.UUID;
 public record BootstrapRequest(
         @NotNull  UUID   tenantId,
         @NotBlank String email,
-        @NotBlank @Size(min = 8) String password
+        @NotBlank @ValidPassword String password
 ) {}

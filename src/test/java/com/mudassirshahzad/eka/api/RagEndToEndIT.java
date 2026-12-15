@@ -763,4 +763,36 @@ class RagEndToEndIT {
         assertThat(logs).noneMatch(entry ->
                 entry.details() != null && entry.details().toString().contains("bootstrap-pass"));
     }
+
+    @Test
+    void emailNormalization_enforcesCaseInsensitiveUniquenessAndLogin_realDatabaseProof() throws Exception {
+        TenantEntity tenant = persistTenant();
+
+        mockMvc.perform(post("/api/v1/admin/bootstrap")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"%s","email":"  Admin.User@Example.COM  ","password":"bootstrap-pass"}
+                                """.formatted(tenant.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.email").value("admin.user@example.com"));
+
+        // Login with different casing and surrounding whitespace succeeds
+        String loginBody = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"%s","email":"ADMIN.USER@example.com","password":"bootstrap-pass"}
+                                """.formatted(tenant.getId())))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String adminAccess = objectMapper.readTree(loginBody).get("accessToken").asText();
+
+        // Registering the same email with different casing in the same tenant is rejected (409 Conflict)
+        mockMvc.perform(post("/api/v1/admin/users")
+                        .header("Authorization", "Bearer " + adminAccess)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"Admin.User@example.com","password":"user-secret-123","roles":["USER"]}
+                                """))
+                .andExpect(status().isConflict());
+    }
 }

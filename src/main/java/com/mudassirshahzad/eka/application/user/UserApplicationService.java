@@ -72,11 +72,12 @@ public class UserApplicationService {
     }
 
     public User registerUser(RegisterUserCommand cmd) {
-        if (userRepository.existsByEmailAndTenantId(cmd.email(), cmd.tenantId())) {
+        String normalizedEmail = User.normalizeEmail(cmd.email());
+        if (userRepository.existsByEmailAndTenantId(normalizedEmail, cmd.tenantId())) {
             throw new DuplicateResourceException(
-                    "User with email '" + cmd.email() + "' already exists in this tenant");
+                    "User with email '" + normalizedEmail + "' already exists in this tenant");
         }
-        User user = User.create(cmd.tenantId(), cmd.email(), cmd.passwordHash(), cmd.roles());
+        User user = User.create(cmd.tenantId(), normalizedEmail, cmd.passwordHash(), cmd.roles());
         User saved = userRepository.save(user);
         log.info("User registered: id={} email={} tenant={}",
                 saved.getId(), saved.getEmail(), saved.getTenantId());
@@ -93,7 +94,7 @@ public class UserApplicationService {
 
     @Transactional(readOnly = true)
     public Optional<User> findUserByEmail(String email, TenantId tenantId) {
-        return userRepository.findByEmailAndTenantId(email, tenantId);
+        return userRepository.findByEmailAndTenantId(User.normalizeEmail(email), tenantId);
     }
 
     public boolean tenantHasAnyUser(TenantId tenantId) {

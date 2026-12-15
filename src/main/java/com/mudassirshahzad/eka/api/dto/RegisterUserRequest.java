@@ -2,7 +2,6 @@ package com.mudassirshahzad.eka.api.dto;
 
 import com.mudassirshahzad.eka.domain.user.UserRole;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 
 import java.util.Set;
 
@@ -13,7 +12,7 @@ import java.util.Set;
  */
 public record RegisterUserRequest(
         @NotBlank String email,
-        @NotBlank @Size(min = 8) String password,
+        @NotBlank @ValidPassword String password,
         Set<UserRole> roles
 ) {
 

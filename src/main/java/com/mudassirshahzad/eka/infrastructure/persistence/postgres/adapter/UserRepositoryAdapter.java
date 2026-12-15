@@ -59,14 +59,14 @@ public class UserRepositoryAdapter implements UserRepository {
     @Transactional(readOnly = true)
     public Optional<User> findByEmailAndTenantId(String email, TenantId tenantId) {
         TenantEntity tenant = tenantJpaRepository.getReferenceById(tenantId.value());
-        return userJpaRepository.findByEmailAndTenant(email, tenant).map(mapper::toDomain);
+        return userJpaRepository.findByEmailAndTenant(User.normalizeEmail(email), tenant).map(mapper::toDomain);
     }
 
     @Override
     @Transactional(readOnly = true)
     public boolean existsByEmailAndTenantId(String email, TenantId tenantId) {
         TenantEntity tenant = tenantJpaRepository.getReferenceById(tenantId.value());
-        return userJpaRepository.existsByEmailAndTenant(email, tenant);
+        return userJpaRepository.existsByEmailAndTenant(User.normalizeEmail(email), tenant);
     }
 
     @Override

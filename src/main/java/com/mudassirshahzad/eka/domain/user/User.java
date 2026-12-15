@@ -5,6 +5,7 @@ import com.mudassirshahzad.eka.domain.shared.TenantId;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
@@ -19,9 +20,14 @@ public class User {
     private final Instant createdAt;
     private Instant updatedAt;
 
+    public static String normalizeEmail(String email) {
+        Objects.requireNonNull(email, "email");
+        return email.trim().toLowerCase(Locale.ROOT);
+    }
+
     public static User create(TenantId tenantId, String email, String passwordHash, Set<UserRole> roles) {
         User user = new User(UserId.generate(), tenantId, Instant.now());
-        user.email        = Objects.requireNonNull(email, "email");
+        user.email        = normalizeEmail(email);
         user.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash");
         user.active       = true;
         user.roles.addAll(Objects.requireNonNull(roles, "roles"));

@@ -70,7 +70,8 @@ public class AuthenticateUserUseCase {
      *                                      by response timing either
      */
     public User execute(AuthenticateUserCommand cmd) {
-        Optional<User> found = userRepository.findByEmailAndTenantId(cmd.email(), cmd.tenantId());
+        String normalizedEmail = User.normalizeEmail(cmd.email());
+        Optional<User> found = userRepository.findByEmailAndTenantId(normalizedEmail, cmd.tenantId());
 
         boolean passwordMatches = passwordEncoder.matches(
                 cmd.rawPassword(), found.map(User::getPasswordHash).orElse(DUMMY_PASSWORD_HASH));

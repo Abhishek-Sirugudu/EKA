@@ -97,6 +97,8 @@ security:
     refresh-token-expiry-ms: ${JWT_REFRESH_EXPIRY_MS:604800000}
 
 app:
+  security:
+    bcrypt-strength: ${BCRYPT_STRENGTH:12}
   login-rate-limit:
     max-attempts-per-minute: ${LOGIN_RATE_LIMIT_PER_MINUTE:10}
   request:

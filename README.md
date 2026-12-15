@@ -432,6 +432,7 @@ Override via environment variables or `application.yml`:
 | `JWT_SECRET_KEY` | — required (no default outside `dev`/`test` profiles); must be ≥32 bytes (HS256) or the application refuses to start (v0.6.1, ADR EX04) |
 | `JWT_ACCESS_EXPIRY_MS` | `900000` (15 min) |
 | `JWT_REFRESH_EXPIRY_MS` | `604800000` (7 days) — must exceed the access-token expiry, validated at startup (v0.8.1) |
+| `BCRYPT_STRENGTH` | `12` — BCrypt cost factor (`12`–`31`) for password hashing |
 | `SESSION_PURGE_INTERVAL_MS` | `3600000` (1 h) — how often expired sessions are deleted; housekeeping only (v0.8.1) |
 | `LOGIN_RATE_LIMIT_PER_MINUTE` | `10` — max `POST /api/v1/auth/login` attempts per source IP per minute (v0.6.1, ADR EX05) |
 | `MAX_REQUEST_BODY_BYTES` | `1048576` (1 MiB) — requests with a larger `Content-Length` are rejected with `413` before parsing (v0.6.1, ADR EX06) |
