@@ -100,10 +100,9 @@ public class PositionalCitationAdapter implements CitationPort {
                 break;
             }
             String candidate = generatedText.substring(digitsStart, closeBracket);
-            OptionalInt parsed = parseOneBasedIndex(candidate);
-            if (parsed.isPresent()) {
-                int zeroBased = parsed.getAsInt() - 1;
-                if (chunksByPosition.containsKey(zeroBased)) {
+            if (!candidate.isEmpty() && isAllDigits(candidate)) {
+                OptionalInt parsed = parseOneBasedIndex(candidate);
+                if (parsed.isPresent() && chunksByPosition.containsKey(parsed.getAsInt() - 1)) {
                     out.append(generatedText, cursor, closeBracket + 1);
                 } else {
                     out.append(generatedText, cursor, prefixStart);

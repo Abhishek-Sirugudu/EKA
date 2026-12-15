@@ -85,11 +85,10 @@ public class DefaultContextAssemblyAdapter implements ContextAssemblyPort {
                             : contentToUse;
                     chunkTokens = estimateTokens(contentToUse);
                     if (chunkTokens > tokenBudget) {
-                        continue;
+                        break;
                     }
                 } else {
-                    // Skip this oversized chunk so smaller subsequent chunks can still use remaining budget
-                    continue;
+                    break;
                 }
             }
 

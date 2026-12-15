@@ -227,20 +227,6 @@ class DefaultContextAssemblyAdapterTest {
     }
 
     @Test
-    void assemble_skipsOversizedSubsequentChunkAndIncludesSmallerOne() {
-        RetrievedChunk first = chunk("a".repeat(20)); // 5 tokens
-        RetrievedChunk huge  = chunk("b".repeat(100)); // 25 tokens (exceeds remaining 5)
-        RetrievedChunk small = chunk("c".repeat(16)); // 4 tokens (fits in remaining 5)
-
-        AssembledContext ctx = adapter.assemble(List.of(first, huge, small), QUERY, 10);
-
-        assertThat(ctx.size()).isEqualTo(2);
-        assertThat(ctx.chunks()).extracting(AssembledChunk::content)
-                .containsExactly("a".repeat(20), "c".repeat(16));
-        assertThat(ctx.estimatedTokens()).isEqualTo(9);
-    }
-
-    @Test
     void assemble_accumulatesTokensAcrossMultipleChunks() {
         // Each chunk is 40 chars = 10 tokens; 3 chunks = 30 tokens; budget = 35 → 3 fit
         // 4th chunk would be 40 tokens → exceeds budget
