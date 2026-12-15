@@ -6,16 +6,18 @@ import com.mudassirshahzad.eka.application.event.UserRegisteredEvent;
 import com.mudassirshahzad.eka.application.shared.DomainEventPublisher;
 import com.mudassirshahzad.eka.application.shared.DuplicateResourceException;
 import com.mudassirshahzad.eka.application.shared.ResourceNotFoundException;
+import com.mudassirshahzad.eka.domain.auth.RefreshTokenRepository;
 import com.mudassirshahzad.eka.domain.shared.TenantId;
 import com.mudassirshahzad.eka.domain.user.User;
 import com.mudassirshahzad.eka.domain.user.UserId;
 import com.mudassirshahzad.eka.domain.user.UserRepository;
 import io.micrometer.core.instrument.MeterRegistry;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Optional;
 
 /**
@@ -29,13 +31,32 @@ import java.util.Optional;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 @Transactional
 public class UserApplicationService {
 
-    private final UserRepository       userRepository;
-    private final DomainEventPublisher eventPublisher;
-    private final MeterRegistry        meterRegistry;
+    private final UserRepository         userRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final DomainEventPublisher   eventPublisher;
+    private final MeterRegistry          meterRegistry;
+
+    @Autowired
+    public UserApplicationService(
+            UserRepository userRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            DomainEventPublisher eventPublisher,
+            MeterRegistry meterRegistry) {
+        this.userRepository         = userRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.eventPublisher         = eventPublisher;
+        this.meterRegistry          = meterRegistry;
+    }
+
+    UserApplicationService(
+            UserRepository userRepository,
+            DomainEventPublisher eventPublisher,
+            MeterRegistry meterRegistry) {
+        this(userRepository, null, eventPublisher, meterRegistry);
+    }
 
     public User registerUser(RegisterUserCommand cmd) {
         if (userRepository.existsByEmailAndTenantId(cmd.email(), cmd.tenantId())) {
@@ -82,7 +103,10 @@ public class UserApplicationService {
         requireTenantMatch(user, tenantId);
         user.deactivate();
         User saved = userRepository.save(user);
-        log.info("User deactivated: id={} tenant={}", saved.getId(), tenantId);
+        int revokedSessions = refreshTokenRepository != null
+                ? refreshTokenRepository.revokeAllForUser(saved.getId(), Instant.now())
+                : 0;
+        log.info("User deactivated: id={} tenant={} revokedSessions={}", saved.getId(), tenantId, revokedSessions);
         eventPublisher.publish(new UserDeactivatedEvent(saved.getId(), tenantId));
         return saved;
     }

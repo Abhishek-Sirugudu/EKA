@@ -2,6 +2,7 @@ package com.mudassirshahzad.eka.application.user;
 
 import com.mudassirshahzad.eka.application.shared.DomainEventPublisher;
 import com.mudassirshahzad.eka.application.shared.ResourceNotFoundException;
+import com.mudassirshahzad.eka.domain.auth.RefreshTokenRepository;
 import com.mudassirshahzad.eka.domain.shared.TenantId;
 import com.mudassirshahzad.eka.domain.user.User;
 import com.mudassirshahzad.eka.domain.user.UserRepository;
@@ -19,6 +20,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -30,8 +33,9 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class UserApplicationServiceTest {
 
-    @Mock private UserRepository       userRepository;
-    @Mock private DomainEventPublisher eventPublisher;
+    @Mock private UserRepository         userRepository;
+    @Mock private RefreshTokenRepository refreshTokenRepository;
+    @Mock private DomainEventPublisher   eventPublisher;
 
     private SimpleMeterRegistry    meterRegistry;
     private UserApplicationService service;
@@ -42,7 +46,7 @@ class UserApplicationServiceTest {
     @BeforeEach
     void setUp() {
         meterRegistry = new SimpleMeterRegistry();
-        service = new UserApplicationService(userRepository, eventPublisher, meterRegistry);
+        service = new UserApplicationService(userRepository, refreshTokenRepository, eventPublisher, meterRegistry);
     }
 
     private User userInTenant(TenantId ownerTenant) {
@@ -78,14 +82,16 @@ class UserApplicationServiceTest {
     }
 
     @Test
-    void deactivateUser_correctTenant_deactivates() {
+    void deactivateUser_correctTenant_deactivatesAndRevokesSessions() {
         User user = userInTenant(tenantId);
         when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
         when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(refreshTokenRepository.revokeAllForUser(eq(user.getId()), any())).thenReturn(2);
 
         User result = service.deactivateUser(user.getId(), tenantId);
 
         assertThat(result.isActive()).isFalse();
+        verify(refreshTokenRepository).revokeAllForUser(eq(user.getId()), any());
     }
 
     @Test

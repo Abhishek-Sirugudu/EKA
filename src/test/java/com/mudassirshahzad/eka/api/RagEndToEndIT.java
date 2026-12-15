@@ -643,4 +643,66 @@ class RagEndToEndIT {
         mockMvc.perform(get("/api/v1/conversations").header("Authorization", "Bearer " + legitimateAccess))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void deactivateUser_immediatelyRevokesAccessAndRefreshTokens_realDatabaseProof() throws Exception {
+        TenantEntity tenant = persistTenant();
+        String adminEmail = "admin-deact@example.com";
+        String userEmail  = "target-deact@example.com";
+
+        mockMvc.perform(post("/api/v1/admin/bootstrap")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"%s","email":"%s","password":"bootstrap-pass"}
+                                """.formatted(tenant.getId(), adminEmail)))
+                .andExpect(status().isCreated());
+
+        String adminLogin = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"%s","email":"%s","password":"bootstrap-pass"}
+                                """.formatted(tenant.getId(), adminEmail)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String adminAccess = objectMapper.readTree(adminLogin).get("accessToken").asText();
+
+        String createdUserBody = mockMvc.perform(post("/api/v1/admin/users")
+                        .header("Authorization", "Bearer " + adminAccess)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"user-secret-123","roles":["USER"]}
+                                """.formatted(userEmail)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String targetUserId = objectMapper.readTree(createdUserBody).get("id").asText();
+
+        String userLogin = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"%s","email":"%s","password":"user-secret-123"}
+                                """.formatted(tenant.getId(), userEmail)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String userAccess  = objectMapper.readTree(userLogin).get("accessToken").asText();
+        String userRefresh = objectMapper.readTree(userLogin).get("refreshToken").asText();
+
+        mockMvc.perform(get("/api/v1/conversations").header("Authorization", "Bearer " + userAccess))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/admin/users/{userId}/deactivate", targetUserId)
+                        .header("Authorization", "Bearer " + adminAccess))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(false));
+
+        // Existing access token and refresh token are both rejected immediately.
+        mockMvc.perform(get("/api/v1/conversations").header("Authorization", "Bearer " + userAccess))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":"%s"}
+                                """.formatted(userRefresh)))
+                .andExpect(status().isUnauthorized());
+    }
 }

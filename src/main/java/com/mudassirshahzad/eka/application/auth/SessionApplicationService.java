@@ -164,7 +164,9 @@ public class SessionApplicationService {
         if (sessionId == null) return false;
         Instant now = clock.instant();
         return refreshTokenRepository.findById(sessionId)
-                .map(session -> session.isActive(now))
+                .filter(session -> session.isActive(now))
+                .flatMap(session -> userRepository.findById(session.getUserId()))
+                .map(User::isActive)
                 .orElse(false);
     }
 
