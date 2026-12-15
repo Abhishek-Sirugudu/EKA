@@ -387,6 +387,23 @@ class PostgresTsRankRetrievalAdapterTest {
                 .contains("d.deleted_at IS NULL");
     }
 
+    @Test
+    void retrieve_appliesClassificationListFilterBeforeLimit() {
+        givenJdbcReturns(List.of());
+        org.mockito.ArgumentCaptor<String> sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+
+        MetadataFilter filter = MetadataFilter.builder()
+                .put("classification", List.of("PUBLIC", "INTERNAL"))
+                .build();
+        adapter.retrieve("query", tenantId, filter, RetrievalOptions.of(5));
+
+        verify(jdbcTemplate).query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class));
+        String sql = sqlCaptor.getValue();
+        assertThat(sql).contains("d.classification IN (:fClasses)");
+        assertThat(sql.indexOf("d.classification IN (:fClasses)"))
+                .isLessThan(sql.indexOf("LIMIT :topK"));
+    }
+
     // â”€â”€ Helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     private void givenJdbcReturns(List<TsRankResultRow> rows) {

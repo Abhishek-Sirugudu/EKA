@@ -459,6 +459,30 @@ class RetrievalServiceTest {
         assertThat(result.items().getFirst().documentId()).isEqualTo(indexedChunk.documentId());
     }
 
+    @Test
+    void retrieve_pushesPermittedClassificationsIntoFilterBeforeTopK_preventingCrowdingOut() {
+        when(classificationPolicyPort.isPermitted(eq(Set.of(UserRole.VIEWER)), eq("PUBLIC"))).thenReturn(true);
+        when(classificationPolicyPort.isPermitted(eq(Set.of(UserRole.VIEWER)), eq("INTERNAL"))).thenReturn(true);
+        when(classificationPolicyPort.isPermitted(eq(Set.of(UserRole.VIEWER)), eq("CONFIDENTIAL"))).thenReturn(false);
+        when(classificationPolicyPort.isPermitted(eq(Set.of(UserRole.VIEWER)), eq("RESTRICTED"))).thenReturn(false);
+
+        RetrievedChunk publicChunk = sampleChunk(0);
+        Document publicDoc = documentWithClassification(publicChunk.documentId(), DocumentClassification.PUBLIC);
+
+        org.mockito.ArgumentCaptor<MetadataFilter> filterCaptor = org.mockito.ArgumentCaptor.forClass(MetadataFilter.class);
+        when(retrievalPort.retrieve(any(), any(), filterCaptor.capture(), any()))
+                .thenReturn(new RetrievalResult(List.of(publicChunk), new SearchMetadata(1, 5L, "hybrid"), "query"));
+        when(documentRepository.findByIds(any())).thenReturn(List.of(publicDoc));
+        when(rankingPort.rank(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+
+        RetrievalResult result = service.retrieve(new RetrievalRequest(
+                "query", tenantId, userId, Set.of(UserRole.VIEWER), MetadataFilter.NONE, RetrievalOptions.of(1)));
+
+        assertThat(result.items()).hasSize(1);
+        assertThat(filterCaptor.getValue().criteria().get("classification"))
+                .isEqualTo(List.of("PUBLIC", "INTERNAL"));
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private RetrievedChunk sampleChunk(int rank) {

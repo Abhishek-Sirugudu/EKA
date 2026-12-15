@@ -2,6 +2,7 @@ package com.mudassirshahzad.eka.application.retrieval;
 
 import com.mudassirshahzad.eka.domain.document.ClassificationPolicyPort;
 import com.mudassirshahzad.eka.domain.document.Document;
+import com.mudassirshahzad.eka.domain.document.DocumentClassification;
 import com.mudassirshahzad.eka.domain.document.DocumentId;
 import com.mudassirshahzad.eka.domain.document.DocumentRepository;
 import com.mudassirshahzad.eka.domain.query.MetadataFilter;
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -130,7 +132,15 @@ public class RetrievalService {
         double           minScore         = request.options() != null ? request.options().minimumScore() : RetrievalOptions.DEFAULT_MINIMUM_SCORE;
         RetrievalOptions candidateOptions = RetrievalOptions.of(Math.max(topKCandidates, targetTopK), minScore);
         RetrievalOptions resultOptions    = RetrievalOptions.of(targetTopK, minScore);
-        MetadataFilter   filter           = request.filter() != null ? request.filter() : MetadataFilter.NONE;
+        MetadataFilter   userFilter       = request.filter() != null ? request.filter() : MetadataFilter.NONE;
+        List<String>     allowedClasses   = allowedClassifications(request.roles());
+        if (allowedClasses.isEmpty()) {
+            return RetrievalResult.empty("none", 0L, originalQuery);
+        }
+        MetadataFilter   effectiveFilter  = withClassificationFilter(userFilter, allowedClasses);
+        if (effectiveFilter == null) {
+            return RetrievalResult.empty("none", 0L, originalQuery);
+        }
 
         try {
             String effectiveQuery = queryRewritePort.rewrite(originalQuery, request.tenantId());
@@ -139,7 +149,7 @@ public class RetrievalService {
                     request.tenantId(), candidateOptions.topK(), resultOptions.topK(), originalQuery.length(),
                     !effectiveQuery.equals(originalQuery));
 
-            RetrievalResult raw = retrievalPort.retrieve(effectiveQuery, request.tenantId(), filter, candidateOptions);
+            RetrievalResult raw = retrievalPort.retrieve(effectiveQuery, request.tenantId(), effectiveFilter, candidateOptions);
 
             List<RetrievedChunk> authorized = applyClassificationFilter(raw.items(), request.roles());
 
@@ -212,6 +222,30 @@ public class RetrievalService {
                 .filter(chunk -> classificationPolicyPort.isPermitted(
                         roles, classificationByDocument.get(chunk.documentId())))
                 .toList();
+    }
+
+    private List<String> allowedClassifications(Set<UserRole> roles) {
+        return Arrays.stream(DocumentClassification.values())
+                .map(Enum::name)
+                .filter(c -> classificationPolicyPort.isPermitted(roles, c))
+                .toList();
+    }
+
+    private static MetadataFilter withClassificationFilter(MetadataFilter userFilter, List<String> allowed) {
+        if (allowed.size() == DocumentClassification.values().length) {
+            return userFilter;
+        }
+        Object requested = userFilter.criteria().get("classification");
+        if (requested instanceof String reqStr) {
+            if (!allowed.contains(reqStr)) {
+                return null;
+            }
+            return userFilter;
+        }
+        MetadataFilter.Builder builder = MetadataFilter.builder();
+        userFilter.criteria().forEach(builder::put);
+        builder.put("classification", allowed);
+        return builder.build();
     }
 
     private SearchMetadata authorizedMetadata(SearchMetadata original, int authorizedCount) {

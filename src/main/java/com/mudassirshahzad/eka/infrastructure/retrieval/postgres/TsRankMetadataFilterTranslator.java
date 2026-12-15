@@ -57,8 +57,13 @@ class TsRankMetadataFilterTranslator {
                     params.put("fDept", value);
                 }
                 case "classification" -> {
-                    sql.append(" AND d.classification = :fClass");
-                    params.put("fClass", value);
+                    if (value instanceof List<?> classes && !classes.isEmpty()) {
+                        sql.append(" AND d.classification IN (:fClasses)");
+                        params.put("fClasses", classes);
+                    } else {
+                        sql.append(" AND d.classification = :fClass");
+                        params.put("fClass", value);
+                    }
                 }
                 case "chunkingStrategy" -> {
                     sql.append(" AND c.chunking_strategy = :fChunkingStrategy");
