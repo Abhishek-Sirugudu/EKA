@@ -1,8 +1,8 @@
 package com.mudassirshahzad.eka.infrastructure.reconciliation;
 
 import com.mudassirshahzad.eka.application.reconciliation.ChunkReconciliationService;
-import com.mudassirshahzad.eka.application.reconciliation.ReconciliationLock;
 import com.mudassirshahzad.eka.application.reconciliation.ReconciliationResult;
+import com.mudassirshahzad.eka.domain.shared.ReconciliationLock;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;

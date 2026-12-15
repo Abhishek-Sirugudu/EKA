@@ -1,6 +1,6 @@
 package com.mudassirshahzad.eka.infrastructure.reconciliation;
 
-import com.mudassirshahzad.eka.application.reconciliation.ReconciliationLock;
+import com.mudassirshahzad.eka.domain.shared.ReconciliationLock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
