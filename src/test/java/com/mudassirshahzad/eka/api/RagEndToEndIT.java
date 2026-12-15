@@ -11,6 +11,9 @@ import com.mudassirshahzad.eka.domain.chunk.ChunkId;
 import com.mudassirshahzad.eka.domain.conversation.Citation;
 import com.mudassirshahzad.eka.domain.generation.model.GeneratedResponse;
 import com.mudassirshahzad.eka.domain.retrieval.model.RetrievalResult;
+import com.mudassirshahzad.eka.domain.shared.AuditLog;
+import com.mudassirshahzad.eka.domain.shared.AuditLogRepository;
+import com.mudassirshahzad.eka.domain.shared.PageRequest;
 import com.mudassirshahzad.eka.domain.shared.TenantId;
 import com.mudassirshahzad.eka.domain.user.UserId;
 import com.mudassirshahzad.eka.domain.user.UserRole;
@@ -83,6 +86,7 @@ class RagEndToEndIT {
     @Autowired private DocumentJpaRepository documentJpaRepository;
     @Autowired private ChunkJpaRepository    chunkJpaRepository;
     @Autowired private RefreshTokenRepository refreshTokenRepository;
+    @Autowired private AuditLogRepository     auditLogRepository;
 
     @MockitoBean private RetrievalService  retrievalService;
     @MockitoBean private GenerationService generationService;
@@ -704,5 +708,59 @@ class RagEndToEndIT {
                                 {"refreshToken":"%s"}
                                 """.formatted(userRefresh)))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void auditLogs_recordAuthAndAdminOperations_realDatabaseProof() throws Exception {
+        TenantEntity tenant = persistTenant();
+        String adminEmail = "audit-admin@example.com";
+
+        mockMvc.perform(post("/api/v1/admin/bootstrap")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"%s","email":"%s","password":"bootstrap-pass"}
+                                """.formatted(tenant.getId(), adminEmail)))
+                .andExpect(status().isCreated());
+
+        // Wrong password -> LOGIN_FAILURE
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"%s","email":"%s","password":"wrong-password"}
+                                """.formatted(tenant.getId(), adminEmail)))
+                .andExpect(status().isUnauthorized());
+
+        // Correct password -> LOGIN_SUCCESS
+        String loginBody = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"%s","email":"%s","password":"bootstrap-pass"}
+                                """.formatted(tenant.getId(), adminEmail)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String adminAccess = objectMapper.readTree(loginBody).get("accessToken").asText();
+
+        String createdBody = mockMvc.perform(post("/api/v1/admin/users")
+                        .header("Authorization", "Bearer " + adminAccess)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"audit-user@example.com","password":"user-secret-123","roles":["USER"]}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String targetUserId = objectMapper.readTree(createdBody).get("id").asText();
+
+        mockMvc.perform(post("/api/v1/admin/users/{userId}/deactivate", targetUserId)
+                        .header("Authorization", "Bearer " + adminAccess))
+                .andExpect(status().isOk());
+
+        List<AuditLog> logs = auditLogRepository
+                .findByTenantId(TenantId.of(tenant.getId()), PageRequest.of(0, 50))
+                .items();
+
+        assertThat(logs).extracting(AuditLog::action)
+                .contains("TENANT_BOOTSTRAPPED", "LOGIN_FAILURE", "LOGIN_SUCCESS", "USER_CREATED", "USER_DEACTIVATED");
+        assertThat(logs).noneMatch(entry ->
+                entry.details() != null && entry.details().toString().contains("bootstrap-pass"));
     }
 }

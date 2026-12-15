@@ -1,14 +1,17 @@
 package com.mudassirshahzad.eka.application.user;
 
+import com.mudassirshahzad.eka.application.shared.AuditService;
 import com.mudassirshahzad.eka.application.shared.InvalidCredentialsException;
 import com.mudassirshahzad.eka.domain.user.User;
+import com.mudassirshahzad.eka.domain.user.UserId;
 import com.mudassirshahzad.eka.domain.user.UserRepository;
 import io.micrometer.core.instrument.MeterRegistry;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -22,7 +25,6 @@ import java.util.Optional;
  * the {@code type} tag, so operators see one metric for total authentication-failure volume.
  */
 @Service
-@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AuthenticateUserUseCase {
 
@@ -36,9 +38,29 @@ public class AuthenticateUserUseCase {
     private static final String DUMMY_PASSWORD_HASH =
             "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
-    private final UserRepository userRepository;
+    private final UserRepository  userRepository;
     private final PasswordEncoder passwordEncoder;
     private final MeterRegistry   meterRegistry;
+    private final AuditService    auditService;
+
+    @Autowired
+    public AuthenticateUserUseCase(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            MeterRegistry meterRegistry,
+            AuditService auditService) {
+        this.userRepository  = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.meterRegistry   = meterRegistry;
+        this.auditService    = auditService;
+    }
+
+    AuthenticateUserUseCase(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            MeterRegistry meterRegistry) {
+        this(userRepository, passwordEncoder, meterRegistry, null);
+    }
 
     /**
      * @throws InvalidCredentialsException for an unknown email/tenant, an inactive account, or a
@@ -55,9 +77,22 @@ public class AuthenticateUserUseCase {
 
         if (found.isEmpty() || !found.get().isActive() || !passwordMatches) {
             meterRegistry.counter("eka.auth.failures", "type", "credentials").increment();
+            if (auditService != null) {
+                UserId knownUserId = found.map(User::getId).orElse(null);
+                String reason = found.isEmpty() ? "unknown_user"
+                        : !found.get().isActive() ? "inactive_user" : "bad_credentials";
+                auditService.record(cmd.tenantId(), knownUserId, "LOGIN_FAILURE", "AUTH",
+                        knownUserId != null ? knownUserId.value().toString() : null,
+                        Map.of("reason", reason));
+            }
             throw new InvalidCredentialsException();
         }
 
-        return found.get();
+        User authenticated = found.get();
+        if (auditService != null) {
+            auditService.record(cmd.tenantId(), authenticated.getId(), "LOGIN_SUCCESS", "AUTH",
+                    authenticated.getId().value().toString(), Map.of());
+        }
+        return authenticated;
     }
 }

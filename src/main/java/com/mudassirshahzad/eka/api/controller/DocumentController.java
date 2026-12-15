@@ -11,6 +11,7 @@ import com.mudassirshahzad.eka.application.document.ListDocumentsUseCase;
 import com.mudassirshahzad.eka.application.document.UploadDocumentCommand;
 import com.mudassirshahzad.eka.application.document.UploadDocumentUseCase;
 import com.mudassirshahzad.eka.application.shared.ApplicationException;
+import com.mudassirshahzad.eka.application.shared.AuditService;
 import com.mudassirshahzad.eka.domain.document.Document;
 import com.mudassirshahzad.eka.domain.document.DocumentClassification;
 import com.mudassirshahzad.eka.domain.document.DocumentId;
@@ -19,8 +20,8 @@ import com.mudassirshahzad.eka.domain.document.SupportedFormat;
 import com.mudassirshahzad.eka.domain.shared.PageRequest;
 import com.mudassirshahzad.eka.domain.shared.PageResult;
 import com.mudassirshahzad.eka.domain.user.UserRole;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -36,6 +37,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.net.URI;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -57,13 +59,35 @@ import java.util.stream.Collectors;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/documents")
-@RequiredArgsConstructor
 public class DocumentController {
 
     private final UploadDocumentUseCase uploadDocumentUseCase;
     private final GetDocumentUseCase    getDocumentUseCase;
     private final ListDocumentsUseCase  listDocumentsUseCase;
     private final DeleteDocumentUseCase deleteDocumentUseCase;
+    private final AuditService          auditService;
+
+    @Autowired
+    public DocumentController(
+            UploadDocumentUseCase uploadDocumentUseCase,
+            GetDocumentUseCase getDocumentUseCase,
+            ListDocumentsUseCase listDocumentsUseCase,
+            DeleteDocumentUseCase deleteDocumentUseCase,
+            AuditService auditService) {
+        this.uploadDocumentUseCase = uploadDocumentUseCase;
+        this.getDocumentUseCase    = getDocumentUseCase;
+        this.listDocumentsUseCase  = listDocumentsUseCase;
+        this.deleteDocumentUseCase = deleteDocumentUseCase;
+        this.auditService          = auditService;
+    }
+
+    public DocumentController(
+            UploadDocumentUseCase uploadDocumentUseCase,
+            GetDocumentUseCase getDocumentUseCase,
+            ListDocumentsUseCase listDocumentsUseCase,
+            DeleteDocumentUseCase deleteDocumentUseCase) {
+        this(uploadDocumentUseCase, getDocumentUseCase, listDocumentsUseCase, deleteDocumentUseCase, null);
+    }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequireRole({UserRole.USER, UserRole.ADMIN})
@@ -105,6 +129,11 @@ public class DocumentController {
         Document document = uploadDocumentUseCase.execute(new UploadDocumentCommand(
                 principal.tenantId(), principal.userId(), filename, format, metadata, readBytes(file)));
 
+        if (auditService != null) {
+            auditService.record(principal.tenantId(), principal.userId(), "DOCUMENT_UPLOADED", "DOCUMENT",
+                    document.getId().value().toString(),
+                    Map.of("format", format.name(), "classification", parsedClassification.name()));
+        }
         DocumentResponse response = DocumentResponse.from(document);
         return ResponseEntity.created(URI.create("/api/v1/documents/" + response.id())).body(response);
     }
@@ -134,6 +163,10 @@ public class DocumentController {
         JwtAuthenticationToken principal = (JwtAuthenticationToken) authentication;
         deleteDocumentUseCase.execute(new DeleteDocumentCommand(
                 DocumentId.of(documentId), principal.tenantId(), principal.userId(), principal.roles()));
+        if (auditService != null) {
+            auditService.record(principal.tenantId(), principal.userId(), "DOCUMENT_DELETED", "DOCUMENT",
+                    documentId.toString(), Map.of());
+        }
         return ResponseEntity.noContent().build();
     }
 

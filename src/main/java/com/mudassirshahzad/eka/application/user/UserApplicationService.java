@@ -3,6 +3,7 @@ package com.mudassirshahzad.eka.application.user;
 import com.mudassirshahzad.eka.application.event.UserActivatedEvent;
 import com.mudassirshahzad.eka.application.event.UserDeactivatedEvent;
 import com.mudassirshahzad.eka.application.event.UserRegisteredEvent;
+import com.mudassirshahzad.eka.application.shared.AuditService;
 import com.mudassirshahzad.eka.application.shared.DomainEventPublisher;
 import com.mudassirshahzad.eka.application.shared.DuplicateResourceException;
 import com.mudassirshahzad.eka.application.shared.ResourceNotFoundException;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -38,24 +40,35 @@ public class UserApplicationService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final DomainEventPublisher   eventPublisher;
     private final MeterRegistry          meterRegistry;
+    private final AuditService           auditService;
 
     @Autowired
     public UserApplicationService(
             UserRepository userRepository,
             RefreshTokenRepository refreshTokenRepository,
             DomainEventPublisher eventPublisher,
-            MeterRegistry meterRegistry) {
+            MeterRegistry meterRegistry,
+            AuditService auditService) {
         this.userRepository         = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.eventPublisher         = eventPublisher;
         this.meterRegistry          = meterRegistry;
+        this.auditService           = auditService;
+    }
+
+    UserApplicationService(
+            UserRepository userRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            DomainEventPublisher eventPublisher,
+            MeterRegistry meterRegistry) {
+        this(userRepository, refreshTokenRepository, eventPublisher, meterRegistry, null);
     }
 
     UserApplicationService(
             UserRepository userRepository,
             DomainEventPublisher eventPublisher,
             MeterRegistry meterRegistry) {
-        this(userRepository, null, eventPublisher, meterRegistry);
+        this(userRepository, null, eventPublisher, meterRegistry, null);
     }
 
     public User registerUser(RegisterUserCommand cmd) {
@@ -132,13 +145,23 @@ public class UserApplicationService {
         User user = userRepository.findById(cmd.userId())
                 .orElseThrow(() -> new ResourceNotFoundException("User", cmd.userId().value().toString()));
         user.addRole(cmd.role());
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        if (auditService != null) {
+            auditService.record(saved.getTenantId(), saved.getId(), "ROLE_ASSIGNED", "USER",
+                    saved.getId().value().toString(), Map.of("role", cmd.role().name()));
+        }
+        return saved;
     }
 
     public User removeRole(RemoveRoleCommand cmd) {
         User user = userRepository.findById(cmd.userId())
                 .orElseThrow(() -> new ResourceNotFoundException("User", cmd.userId().value().toString()));
         user.removeRole(cmd.role());
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        if (auditService != null) {
+            auditService.record(saved.getTenantId(), saved.getId(), "ROLE_REMOVED", "USER",
+                    saved.getId().value().toString(), Map.of("role", cmd.role().name()));
+        }
+        return saved;
     }
 }

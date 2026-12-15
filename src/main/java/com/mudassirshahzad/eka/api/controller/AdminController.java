@@ -6,6 +6,7 @@ import com.mudassirshahzad.eka.api.dto.UserResponse;
 import com.mudassirshahzad.eka.api.security.JwtAuthenticationToken;
 import com.mudassirshahzad.eka.api.security.RequireRole;
 import com.mudassirshahzad.eka.application.shared.ApplicationException;
+import com.mudassirshahzad.eka.application.shared.AuditService;
 import com.mudassirshahzad.eka.application.user.DeactivateUserUseCase;
 import com.mudassirshahzad.eka.application.user.GetUserUseCase;
 import com.mudassirshahzad.eka.application.user.RegisterUserCommand;
@@ -16,8 +17,8 @@ import com.mudassirshahzad.eka.domain.user.User;
 import com.mudassirshahzad.eka.domain.user.UserId;
 import com.mudassirshahzad.eka.domain.user.UserRole;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -51,7 +53,6 @@ import java.util.UUID;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/admin")
-@RequiredArgsConstructor
 public class AdminController {
 
     private final RegisterUserUseCase    registerUserUseCase;
@@ -59,6 +60,33 @@ public class AdminController {
     private final DeactivateUserUseCase  deactivateUserUseCase;
     private final UserApplicationService userApplicationService;
     private final PasswordEncoder        passwordEncoder;
+    private final AuditService           auditService;
+
+    @Autowired
+    public AdminController(
+            RegisterUserUseCase registerUserUseCase,
+            GetUserUseCase getUserUseCase,
+            DeactivateUserUseCase deactivateUserUseCase,
+            UserApplicationService userApplicationService,
+            PasswordEncoder passwordEncoder,
+            AuditService auditService) {
+        this.registerUserUseCase    = registerUserUseCase;
+        this.getUserUseCase         = getUserUseCase;
+        this.deactivateUserUseCase  = deactivateUserUseCase;
+        this.userApplicationService = userApplicationService;
+        this.passwordEncoder        = passwordEncoder;
+        this.auditService           = auditService;
+    }
+
+    public AdminController(
+            RegisterUserUseCase registerUserUseCase,
+            GetUserUseCase getUserUseCase,
+            DeactivateUserUseCase deactivateUserUseCase,
+            UserApplicationService userApplicationService,
+            PasswordEncoder passwordEncoder) {
+        this(registerUserUseCase, getUserUseCase, deactivateUserUseCase,
+                userApplicationService, passwordEncoder, null);
+    }
 
     /**
      * Public (no authentication) — deliberately so: the very first admin of a tenant cannot
@@ -80,6 +108,10 @@ public class AdminController {
                 tenantId, request.email(), passwordHash, Set.of(UserRole.ADMIN)));
 
         log.info("Tenant bootstrapped: tenant={} adminUser={}", tenantId, admin.getId());
+        if (auditService != null) {
+            auditService.record(tenantId, admin.getId(), "TENANT_BOOTSTRAPPED", "USER",
+                    admin.getId().value().toString(), Map.of("roles", Set.of(UserRole.ADMIN.name())));
+        }
         UserResponse response = UserResponse.from(admin);
         return ResponseEntity.created(URI.create("/api/v1/admin/users/" + response.id())).body(response);
     }
@@ -95,6 +127,11 @@ public class AdminController {
         User user = registerUserUseCase.execute(new RegisterUserCommand(
                 principal.tenantId(), request.email(), passwordHash, request.roles()));
 
+        if (auditService != null) {
+            auditService.record(principal.tenantId(), principal.userId(), "USER_CREATED", "USER",
+                    user.getId().value().toString(),
+                    Map.of("targetUserId", user.getId().value().toString()));
+        }
         UserResponse response = UserResponse.from(user);
         return ResponseEntity.created(URI.create("/api/v1/admin/users/" + response.id())).body(response);
     }
@@ -112,6 +149,11 @@ public class AdminController {
     public UserResponse deactivateUser(Authentication authentication, @PathVariable UUID userId) {
         JwtAuthenticationToken principal = (JwtAuthenticationToken) authentication;
         User user = deactivateUserUseCase.execute(UserId.of(userId), principal.tenantId());
+        if (auditService != null) {
+            auditService.record(principal.tenantId(), principal.userId(), "USER_DEACTIVATED", "USER",
+                    user.getId().value().toString(),
+                    Map.of("targetUserId", user.getId().value().toString()));
+        }
         return UserResponse.from(user);
     }
 }
