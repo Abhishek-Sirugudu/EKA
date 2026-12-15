@@ -379,6 +379,25 @@ class GenerationServiceTest {
         verify(conversationHistoryPort).getRecentMessages(conversationId, tenantId, 3);
     }
 
+    @Test
+    void generate_excludesTrailingCurrentUserMessageFromMemory_soQuestionAppearsOnce() {
+        Message priorUser      = Message.userMessage("Earlier question");
+        Message priorAssistant = Message.assistantMessage("Earlier answer", List.of(), null);
+        Message currentUser    = Message.userMessage("What is RAG?");
+
+        when(conversationHistoryPort.getRecentMessages(eq(conversationId), eq(tenantId), eq(10)))
+                .thenReturn(List.of(priorUser, priorAssistant, currentUser));
+        stubSuccessfulPipelineNoHistoryStub(List.of());
+        ArgumentCaptor<PromptBuildRequest> captor = ArgumentCaptor.forClass(PromptBuildRequest.class);
+
+        service.generate(conversationalRequest());
+
+        verify(promptBuilderPort).build(captor.capture());
+        PromptBuildRequest built = captor.getValue();
+        assertThat(built.originalQueryText()).isEqualTo("What is RAG?");
+        assertThat(built.memoryMessages()).containsExactly(priorUser, priorAssistant);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private GenerationRequest statelessRequest() {

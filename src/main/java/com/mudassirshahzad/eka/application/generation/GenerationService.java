@@ -134,10 +134,20 @@ public class GenerationService {
         if (request.conversationId() == null) {
             return List.of();
         }
-        return conversationHistoryPort.getRecentMessages(
+        List<Message> history = conversationHistoryPort.getRecentMessages(
                 request.conversationId(),
                 request.tenantId(),
                 memoryWindowSize);
+        // RagOrchestrationService persists the current user message before calling generate(),
+        // so it appears as the trailing entry in conversation history. Exclude it from memory
+        // so PromptBuilder/LLM does not send the current question twice.
+        if (!history.isEmpty()) {
+            Message last = history.getLast();
+            if (last.isFromUser() && Objects.equals(last.content(), request.originalQueryText())) {
+                return history.subList(0, history.size() - 1);
+            }
+        }
+        return history;
     }
 
     private static long elapsedMs(long startNano) {
