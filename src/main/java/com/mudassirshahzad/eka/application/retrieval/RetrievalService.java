@@ -17,6 +17,7 @@ import com.mudassirshahzad.eka.domain.user.UserRole;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -67,6 +68,8 @@ public class RetrievalService {
     private final ObservationRegistry      observationRegistry;
     private final RerankPort               rerankPort;
     private final boolean                  rerankEnabled;
+    private final int                      topKCandidates;
+    private final int                      topKResults;
 
     public RetrievalService(
             RetrievalPort            retrievalPort,
@@ -76,7 +79,24 @@ public class RetrievalService {
             ClassificationPolicyPort classificationPolicyPort,
             ObservationRegistry      observationRegistry,
             RerankPort               rerankPort,
-            @Value("${app.retrieval.rerank.enabled:false}") boolean rerankEnabled) {
+            boolean                  rerankEnabled) {
+        this(retrievalPort, rankingPort, queryRewritePort, documentRepository,
+                classificationPolicyPort, observationRegistry, rerankPort, rerankEnabled,
+                RetrievalOptions.DEFAULT_TOP_K, RetrievalOptions.DEFAULT_TOP_K);
+    }
+
+    @Autowired
+    public RetrievalService(
+            RetrievalPort            retrievalPort,
+            RankingPort              rankingPort,
+            QueryRewritePort         queryRewritePort,
+            DocumentRepository       documentRepository,
+            ClassificationPolicyPort classificationPolicyPort,
+            ObservationRegistry      observationRegistry,
+            RerankPort               rerankPort,
+            @Value("${app.retrieval.rerank.enabled:false}") boolean rerankEnabled,
+            @Value("${app.retrieval.top-k-candidates:20}") int topKCandidates,
+            @Value("${app.retrieval.top-k-results:5}") int topKResults) {
         this.retrievalPort            = Objects.requireNonNull(retrievalPort,            "retrievalPort must not be null");
         this.rankingPort              = Objects.requireNonNull(rankingPort,              "rankingPort must not be null");
         this.queryRewritePort         = Objects.requireNonNull(queryRewritePort,         "queryRewritePort must not be null");
@@ -84,7 +104,17 @@ public class RetrievalService {
         this.classificationPolicyPort = Objects.requireNonNull(classificationPolicyPort, "classificationPolicyPort must not be null");
         this.observationRegistry      = Objects.requireNonNull(observationRegistry,      "observationRegistry must not be null");
         this.rerankPort               = Objects.requireNonNull(rerankPort,               "rerankPort must not be null");
+        if (topKCandidates < 1 || topKCandidates > RetrievalOptions.MAX_TOP_K) {
+            throw new IllegalArgumentException(
+                    "topKCandidates must be between 1 and " + RetrievalOptions.MAX_TOP_K + " but was " + topKCandidates);
+        }
+        if (topKResults < 1 || topKResults > RetrievalOptions.MAX_TOP_K) {
+            throw new IllegalArgumentException(
+                    "topKResults must be between 1 and " + RetrievalOptions.MAX_TOP_K + " but was " + topKResults);
+        }
         this.rerankEnabled            = rerankEnabled;
+        this.topKCandidates           = topKCandidates;
+        this.topKResults              = topKResults;
     }
 
     public RetrievalResult retrieve(RetrievalRequest request) {
@@ -95,23 +125,26 @@ public class RetrievalService {
     private RetrievalResult doRetrieve(RetrievalRequest request) {
         validate(request);
 
-        String           originalQuery = request.queryText();
-        RetrievalOptions options       = request.options() != null ? request.options() : RetrievalOptions.DEFAULT;
-        MetadataFilter   filter        = request.filter()  != null ? request.filter()  : MetadataFilter.NONE;
+        String           originalQuery    = request.queryText();
+        int              targetTopK       = request.options() != null ? request.options().topK() : topKResults;
+        double           minScore         = request.options() != null ? request.options().minimumScore() : RetrievalOptions.DEFAULT_MINIMUM_SCORE;
+        RetrievalOptions candidateOptions = RetrievalOptions.of(Math.max(topKCandidates, targetTopK), minScore);
+        RetrievalOptions resultOptions    = RetrievalOptions.of(targetTopK, minScore);
+        MetadataFilter   filter           = request.filter() != null ? request.filter() : MetadataFilter.NONE;
 
         try {
             String effectiveQuery = queryRewritePort.rewrite(originalQuery, request.tenantId());
 
-            log.debug("Retrieving: tenant={} topK={} queryLength={} rewritten={}",
-                    request.tenantId(), options.topK(), originalQuery.length(),
+            log.debug("Retrieving: tenant={} candidateTopK={} targetTopK={} queryLength={} rewritten={}",
+                    request.tenantId(), candidateOptions.topK(), resultOptions.topK(), originalQuery.length(),
                     !effectiveQuery.equals(originalQuery));
 
-            RetrievalResult raw = retrievalPort.retrieve(effectiveQuery, request.tenantId(), filter, options);
+            RetrievalResult raw = retrievalPort.retrieve(effectiveQuery, request.tenantId(), filter, candidateOptions);
 
             List<RetrievedChunk> authorized = applyClassificationFilter(raw.items(), request.roles());
 
             RetrievalResult result = !authorized.isEmpty()
-                    ? new RetrievalResult(rankThenRerank(authorized, effectiveQuery, options),
+                    ? new RetrievalResult(rankThenRerank(authorized, effectiveQuery, resultOptions),
                             authorizedMetadata(raw.metadata(), authorized.size()), effectiveQuery)
                     : RetrievalResult.empty(raw.metadata().strategy(), raw.metadata().latencyMs(), effectiveQuery);
 
@@ -146,7 +179,7 @@ public class RetrievalService {
 
         List<RetrievedChunk> fused = rankingPort.rank(authorized, effectiveQuery);
         if (!rerankEnabled) {
-            return fused;
+            return fused.size() > options.topK() ? fused.subList(0, options.topK()) : fused;
         }
         return rerankPort.rerank(effectiveQuery, fused, options.topK());
     }

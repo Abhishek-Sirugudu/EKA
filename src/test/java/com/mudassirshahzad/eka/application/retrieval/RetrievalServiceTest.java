@@ -414,6 +414,25 @@ class RetrievalServiceTest {
         assertThat(result.hasResults()).isFalse();
     }
 
+    @Test
+    void retrieve_usesConfiguredTopKCandidatesAndTopKResultsWhenOptionsNull() {
+        RetrievalService configured = new RetrievalService(
+                retrievalPort, rankingPort, queryRewritePort, documentRepository,
+                classificationPolicyPort, ObservationRegistry.NOOP, rerankPort, false, 20, 2);
+
+        List<RetrievedChunk> chunks = List.of(sampleChunk(0), sampleChunk(1), sampleChunk(2));
+        var raw = new RetrievalResult(chunks, new SearchMetadata(3, 5L, "hybrid"), "query");
+        when(retrievalPort.retrieve(any(), any(), any(), eq(RetrievalOptions.of(20))))
+                .thenReturn(raw);
+        when(rankingPort.rank(any(), any())).thenReturn(chunks);
+
+        RetrievalResult result = configured.retrieve(
+                new RetrievalRequest("query", tenantId, userId, roles, MetadataFilter.NONE, null));
+
+        verify(retrievalPort).retrieve(eq("query"), eq(tenantId), eq(MetadataFilter.NONE), eq(RetrievalOptions.of(20)));
+        assertThat(result.items()).hasSize(2);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private RetrievedChunk sampleChunk(int rank) {

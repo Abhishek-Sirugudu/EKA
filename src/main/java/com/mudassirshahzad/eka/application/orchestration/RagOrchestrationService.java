@@ -13,7 +13,6 @@ import com.mudassirshahzad.eka.domain.generation.model.GeneratedResponse;
 import com.mudassirshahzad.eka.domain.generation.model.GenerationOptions;
 import com.mudassirshahzad.eka.domain.query.MetadataFilter;
 import com.mudassirshahzad.eka.domain.retrieval.model.AssembledContext;
-import com.mudassirshahzad.eka.domain.retrieval.model.RetrievalOptions;
 import com.mudassirshahzad.eka.domain.retrieval.model.RetrievalResult;
 import com.mudassirshahzad.eka.domain.retrieval.port.ContextAssemblyPort;
 import io.micrometer.observation.Observation;
@@ -98,7 +97,7 @@ public class RagOrchestrationService {
 
         RetrievalResult retrievalResult = retrievalService.retrieve(new RetrievalRequest(
                 cmd.content(), cmd.tenantId(), cmd.userId(), cmd.roles(),
-                MetadataFilter.NONE, RetrievalOptions.DEFAULT));
+                MetadataFilter.NONE, null));
 
         AssembledContext assembledContext = contextAssemblyPort.assemble(
                 retrievalResult.items(), retrievalResult.effectiveQueryText(), contextTokenBudget);
