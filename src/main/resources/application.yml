@@ -118,7 +118,7 @@ app:
   retrieval:
     top-k-candidates: 20
     top-k-results: 5
-    rrf-k: 60
+    rrf-k: ${RETRIEVAL_RRF_K:60}
     query-rewrite:
       enabled: true
     rerank:

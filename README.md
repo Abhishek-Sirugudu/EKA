@@ -449,6 +449,7 @@ Override via environment variables or `application.yml`:
 | `RECONCILIATION_GRACE_PERIOD_SECONDS` | `60` — minimum chunk age before reconciliation treats it as stuck |
 | `RECONCILIATION_MAX_RETRIES` | `3` — maximum reconciliation attempts before marking a document `FAILED` |
 | `RERANK_ENABLED` | `false` — enable the re-ranking stage; costs one model call per candidate (v0.8.3) |
+| `RETRIEVAL_RRF_K` | `60` — Reciprocal Rank Fusion smoothing constant (`k >= 1`) |
 | `HYDE_ENABLED` | `false` — retrieve using a hypothetical answer rather than the raw question (v0.8.3) |
 | `DOCUMENT_STORAGE_ROOT` | `/data/documents` |
 | `SERVER_PORT` | `8080` |
