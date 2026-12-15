@@ -75,15 +75,29 @@ public class DefaultContextAssemblyAdapter implements ContextAssemblyPort {
             }
 
             int chunkTokens = estimateTokens(chunk.content());
+            String contentToUse = chunk.content();
             if (accumulatedTokens + chunkTokens > tokenBudget) {
-                break;
+                if (assembled.isEmpty()) {
+                    // Truncate an oversized first chunk so it fits within tokenBudget
+                    int maxChars = Math.max(1, tokenBudget * CHARS_PER_TOKEN);
+                    contentToUse = contentToUse != null && contentToUse.length() > maxChars
+                            ? contentToUse.substring(0, maxChars)
+                            : contentToUse;
+                    chunkTokens = estimateTokens(contentToUse);
+                    if (chunkTokens > tokenBudget) {
+                        continue;
+                    }
+                } else {
+                    // Skip this oversized chunk so smaller subsequent chunks can still use remaining budget
+                    continue;
+                }
             }
 
             assembled.add(new AssembledChunk(
                     chunk.chunkId(),
                     chunk.documentId(),
                     chunk.tenantId(),
-                    chunk.content(),
+                    contentToUse,
                     chunk.score(),
                     position));
 

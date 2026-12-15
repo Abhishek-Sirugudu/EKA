@@ -4,8 +4,15 @@ import com.mudassirshahzad.eka.domain.chunk.ChunkId;
 
 public record Citation(
         ChunkId chunkId,
-        double  relevanceScore
+        double  relevanceScore,
+        String  documentTitle,
+        Integer pageNumber,
+        String  sectionTitle
 ) {
+
+    public Citation(ChunkId chunkId, double relevanceScore) {
+        this(chunkId, relevanceScore, null, null, null);
+    }
 
     public Citation {
         if (chunkId == null) throw new IllegalArgumentException("chunkId must not be null");
@@ -16,5 +23,10 @@ public record Citation(
 
     public static Citation of(ChunkId chunkId, double relevanceScore) {
         return new Citation(chunkId, relevanceScore);
+    }
+
+    public static Citation of(ChunkId chunkId, double relevanceScore,
+                              String documentTitle, Integer pageNumber, String sectionTitle) {
+        return new Citation(chunkId, relevanceScore, documentTitle, pageNumber, sectionTitle);
     }
 }

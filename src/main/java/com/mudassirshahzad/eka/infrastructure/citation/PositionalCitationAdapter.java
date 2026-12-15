@@ -78,6 +78,44 @@ public class PositionalCitationAdapter implements CitationPort {
         return List.copyOf(citations);
     }
 
+    @Override
+    public String sanitizeMarkers(String generatedText, AssembledContext context) {
+        if (generatedText == null || generatedText.isEmpty() || context == null) {
+            return generatedText;
+        }
+        Map<Integer, AssembledChunk> chunksByPosition = indexByPosition(context);
+        StringBuilder out = new StringBuilder(generatedText.length());
+        int cursor = 0;
+
+        while (cursor < generatedText.length()) {
+            int prefixStart = generatedText.indexOf(MARKER_PREFIX, cursor);
+            if (prefixStart < 0) {
+                out.append(generatedText, cursor, generatedText.length());
+                break;
+            }
+            int digitsStart = prefixStart + MARKER_PREFIX.length();
+            int closeBracket = generatedText.indexOf(MARKER_SUFFIX, digitsStart);
+            if (closeBracket < 0) {
+                out.append(generatedText, cursor, generatedText.length());
+                break;
+            }
+            String candidate = generatedText.substring(digitsStart, closeBracket);
+            OptionalInt parsed = parseOneBasedIndex(candidate);
+            if (parsed.isPresent()) {
+                int zeroBased = parsed.getAsInt() - 1;
+                if (chunksByPosition.containsKey(zeroBased)) {
+                    out.append(generatedText, cursor, closeBracket + 1);
+                } else {
+                    out.append(generatedText, cursor, prefixStart);
+                }
+            } else {
+                out.append(generatedText, cursor, closeBracket + 1);
+            }
+            cursor = closeBracket + 1;
+        }
+        return out.toString().replaceAll(" {2,}", " ").trim();
+    }
+
     private static Map<Integer, AssembledChunk> indexByPosition(AssembledContext context) {
         Map<Integer, AssembledChunk> byPosition = new HashMap<>();
         for (AssembledChunk chunk : context.chunks()) {

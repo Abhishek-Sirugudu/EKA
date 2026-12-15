@@ -152,6 +152,7 @@ app:
     purge-initial-delay-ms: ${SESSION_PURGE_INITIAL_DELAY_MS:3600000}
     purge-interval-ms: ${SESSION_PURGE_INTERVAL_MS:3600000}
   guardrails:
+    max-input-length: ${MAX_INPUT_LENGTH:10000}
     max-response-length: 8192
   storage:
     document-root: ${DOCUMENT_STORAGE_ROOT:/data/documents}

@@ -215,14 +215,29 @@ class DefaultContextAssemblyAdapterTest {
     }
 
     @Test
-    void assemble_returnsEmptyWhenFirstChunkExceedsBudget() {
-        // 100 chars = 25 tokens; budget = 10 → even first chunk doesn't fit
+    void assemble_truncatesOversizedFirstChunkToFitBudget() {
+        // 100 chars = 25 tokens; budget = 10 → truncated to 40 chars (10 tokens)
         RetrievedChunk big = chunk("x".repeat(100));
 
         AssembledContext ctx = adapter.assemble(List.of(big), QUERY, 10);
 
-        assertThat(ctx.isEmpty()).isTrue();
-        assertThat(ctx.estimatedTokens()).isZero();
+        assertThat(ctx.size()).isEqualTo(1);
+        assertThat(ctx.estimatedTokens()).isLessThanOrEqualTo(10);
+        assertThat(ctx.chunks().getFirst().content()).hasSize(40);
+    }
+
+    @Test
+    void assemble_skipsOversizedSubsequentChunkAndIncludesSmallerOne() {
+        RetrievedChunk first = chunk("a".repeat(20)); // 5 tokens
+        RetrievedChunk huge  = chunk("b".repeat(100)); // 25 tokens (exceeds remaining 5)
+        RetrievedChunk small = chunk("c".repeat(16)); // 4 tokens (fits in remaining 5)
+
+        AssembledContext ctx = adapter.assemble(List.of(first, huge, small), QUERY, 10);
+
+        assertThat(ctx.size()).isEqualTo(2);
+        assertThat(ctx.chunks()).extracting(AssembledChunk::content)
+                .containsExactly("a".repeat(20), "c".repeat(16));
+        assertThat(ctx.estimatedTokens()).isEqualTo(9);
     }
 
     @Test

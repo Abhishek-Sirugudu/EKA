@@ -10,12 +10,14 @@ import com.mudassirshahzad.eka.domain.generation.model.PromptBuildRequest;
 import com.mudassirshahzad.eka.domain.generation.model.PromptRequest;
 import com.mudassirshahzad.eka.domain.generation.port.CitationPort;
 import com.mudassirshahzad.eka.domain.generation.port.ConversationHistoryPort;
+import com.mudassirshahzad.eka.domain.generation.port.InputGuardrailsPort;
 import com.mudassirshahzad.eka.domain.generation.port.LlmPort;
 import com.mudassirshahzad.eka.domain.generation.port.OutputGuardrailsPort;
 import com.mudassirshahzad.eka.domain.generation.port.PromptBuilderPort;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -48,6 +50,7 @@ public class GenerationService {
     private final PromptBuilderPort         promptBuilderPort;
     private final LlmPort                   llmPort;
     private final OutputGuardrailsPort      guardrailsPort;
+    private final InputGuardrailsPort       inputGuardrailsPort;
     private final CitationPort              citationPort;
     private final ConversationHistoryPort   conversationHistoryPort;
     private final ObservationRegistry       observationRegistry;
@@ -60,10 +63,25 @@ public class GenerationService {
             CitationPort             citationPort,
             ConversationHistoryPort  conversationHistoryPort,
             ObservationRegistry      observationRegistry,
+            int                      memoryWindowSize) {
+        this(promptBuilderPort, llmPort, guardrailsPort, null, citationPort,
+                conversationHistoryPort, observationRegistry, memoryWindowSize);
+    }
+
+    @Autowired
+    public GenerationService(
+            PromptBuilderPort        promptBuilderPort,
+            LlmPort                  llmPort,
+            OutputGuardrailsPort     guardrailsPort,
+            InputGuardrailsPort      inputGuardrailsPort,
+            CitationPort             citationPort,
+            ConversationHistoryPort  conversationHistoryPort,
+            ObservationRegistry      observationRegistry,
             @Value("${app.conversation.memory-window-size:10}") int memoryWindowSize) {
         this.promptBuilderPort       = Objects.requireNonNull(promptBuilderPort,       "promptBuilderPort must not be null");
         this.llmPort                 = Objects.requireNonNull(llmPort,                 "llmPort must not be null");
         this.guardrailsPort          = Objects.requireNonNull(guardrailsPort,          "guardrailsPort must not be null");
+        this.inputGuardrailsPort     = inputGuardrailsPort;
         this.citationPort            = Objects.requireNonNull(citationPort,            "citationPort must not be null");
         this.conversationHistoryPort = Objects.requireNonNull(conversationHistoryPort, "conversationHistoryPort must not be null");
         this.observationRegistry     = Objects.requireNonNull(observationRegistry,     "observationRegistry must not be null");
@@ -85,6 +103,17 @@ public class GenerationService {
     private GeneratedResponse doGenerate(GenerationRequest request) {
         long start = System.nanoTime();
 
+        String queryText = request.originalQueryText();
+        if (inputGuardrailsPort != null) {
+            GuardrailResult inputCheck = inputGuardrailsPort.apply(queryText, request.tenantId());
+            if (inputCheck.isBlocked()) {
+                log.warn("Input guardrails blocked request: tenant={}", request.tenantId());
+                return new GeneratedResponse(
+                        inputCheck.text(), List.of(), "guardrails", 0, elapsedMs(start));
+            }
+            queryText = inputCheck.text();
+        }
+
         // 1. Retrieve conversation history (empty when conversationId is null — ADR M02)
         List<Message> history = fetchHistory(request);
 
@@ -94,7 +123,7 @@ public class GenerationService {
         // 2. Build prompt — history now populates memoryMessages
         PromptBuildRequest buildRequest = new PromptBuildRequest(
                 request.assembledContext(),
-                request.originalQueryText(),
+                queryText,
                 history,
                 List.of(),
                 request.tenantId());
@@ -116,14 +145,18 @@ public class GenerationService {
             log.warn("Output guardrails blocked LLM response: tenant={}", request.tenantId());
         }
 
-        // 5. Resolve citations — AssembledContext is carried as a read-only passenger
+        // 5. Strip hallucinated citation markers and resolve citations
+        String sanitizedText = citationPort.sanitizeMarkers(guardrailResult.text(), request.assembledContext());
+        if (sanitizedText == null) {
+            sanitizedText = guardrailResult.text();
+        }
         List<Citation> citations = citationPort.resolve(
-                guardrailResult.text(),
+                sanitizedText,
                 request.assembledContext(),
                 request.tenantId());
 
         return new GeneratedResponse(
-                guardrailResult.text(),
+                sanitizedText,
                 citations,
                 llmResponse.modelName(),
                 llmResponse.totalTokens(),

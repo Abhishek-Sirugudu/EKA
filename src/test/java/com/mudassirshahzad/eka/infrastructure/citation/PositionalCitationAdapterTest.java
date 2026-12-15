@@ -292,6 +292,18 @@ class PositionalCitationAdapterTest {
                 .isInstanceOf(UnsupportedOperationException.class);
     }
 
+    @Test
+    void sanitizeMarkers_stripsHallucinatedMarkersAndKeepsValidOnes() {
+        AssembledChunk c0 = chunk("first", 0, 0.9);
+        AssembledContext ctx = context(c0);
+
+        String sanitized = adapter.sanitizeMarkers(
+                "Answer [SOURCE:1] and hallucinated [SOURCE:99] and zero [SOURCE:0].", ctx);
+
+        assertThat(sanitized).isEqualTo("Answer [SOURCE:1] and hallucinated and zero .");
+        assertThat(sanitized).doesNotContain("[SOURCE:99]").doesNotContain("[SOURCE:0]");
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private AssembledContext context(AssembledChunk... chunks) {
