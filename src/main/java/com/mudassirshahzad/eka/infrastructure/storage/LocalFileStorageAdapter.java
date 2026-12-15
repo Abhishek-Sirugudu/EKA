@@ -29,7 +29,7 @@ public class LocalFileStorageAdapter implements FileStorage {
 
     @Override
     public byte[] load(String relativePath) {
-        Path target = documentRoot().resolve(relativePath);
+        Path target = resolveWithinRoot(relativePath);
         try {
             return Files.readAllBytes(target);
         } catch (IOException e) {
@@ -39,7 +39,7 @@ public class LocalFileStorageAdapter implements FileStorage {
 
     @Override
     public void delete(String relativePath) {
-        Path target = documentRoot().resolve(relativePath);
+        Path target = resolveWithinRoot(relativePath);
         try {
             Files.deleteIfExists(target);
         } catch (IOException e) {
@@ -48,11 +48,23 @@ public class LocalFileStorageAdapter implements FileStorage {
     }
 
     private Path documentRoot() {
-        return Path.of(appProperties.storage().documentRoot());
+        return Path.of(appProperties.storage().documentRoot()).toAbsolutePath().normalize();
+    }
+
+    private Path resolveWithinRoot(String relativePath) {
+        if (relativePath == null || relativePath.isBlank()) {
+            throw new FileStorageException("Storage path must not be blank");
+        }
+        Path root = documentRoot();
+        Path resolved = root.resolve(relativePath).normalize();
+        if (!resolved.startsWith(root)) {
+            throw new FileStorageException("Invalid storage path outside document root: " + relativePath);
+        }
+        return resolved;
     }
 
     private Path resolveAndCreateDirectories(String relativePath) {
-        Path target = documentRoot().resolve(relativePath);
+        Path target = resolveWithinRoot(relativePath);
         try {
             Files.createDirectories(target.getParent());
         } catch (IOException e) {

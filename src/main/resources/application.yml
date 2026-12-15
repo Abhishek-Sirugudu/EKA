@@ -104,6 +104,8 @@ app:
     trusted-proxies: ${TRUSTED_PROXIES:}
   request:
     max-body-bytes: ${MAX_REQUEST_BODY_BYTES:1048576}
+  upload:
+    max-file-bytes: ${MAX_UPLOAD_FILE_BYTES:104857600}
   ollama:
     connect-timeout-ms: 5000
     read-timeout-ms: 60000

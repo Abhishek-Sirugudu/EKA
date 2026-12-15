@@ -284,4 +284,65 @@ class UploadDocumentUseCaseTest {
         verify(documentService, times(1)).updateDocument(savedCaptor.capture());
         assertThat(savedCaptor.getValue().getStatus()).isEqualTo(DocumentStatus.INDEXED);
     }
+
+    @Test
+    void execute_rejectsDisallowedSniffedMimeType() {
+        when(documentParser.detectMimeType(content))
+                .thenReturn(java.util.Optional.of("application/x-msdownload"));
+        var cmd = new UploadDocumentCommand(tenantId, ownerId, "payload.pdf", SupportedFormat.PDF, metadata, content);
+
+        assertThatExceptionOfType(ApplicationException.class)
+                .isThrownBy(() -> useCase.execute(cmd))
+                .withMessageContaining("Disallowed file content type");
+        verify(documentService, never()).registerDocument(any());
+    }
+
+    @Test
+    void execute_rejectsFileExceedingMaxBytes() {
+        UploadDocumentUseCase cappedUseCase = new UploadDocumentUseCase(
+                documentService, fileStorage, documentParser, chunkingService,
+                embeddingService, chunkApplicationService, documentIndexingService, eventPublisher, 5L);
+        var cmd = new UploadDocumentCommand(tenantId, ownerId, "big.txt", SupportedFormat.TXT, metadata, content);
+
+        assertThatExceptionOfType(ApplicationException.class)
+                .isThrownBy(() -> cappedUseCase.execute(cmd))
+                .withMessageContaining("exceeds maximum allowed");
+        verify(documentService, never()).registerDocument(any());
+    }
+
+    @Test
+    void sanitizeFilename_handlesTraversalReservedNamesAndDoubleExtensions() {
+        assertThat(UploadDocumentUseCase.sanitizeFilename("../../etc/passwd.txt")).isEqualTo("passwd.txt");
+        assertThat(UploadDocumentUseCase.sanitizeFilename("CON.pdf")).isEqualTo("_CON.pdf");
+        assertThat(UploadDocumentUseCase.sanitizeFilename("report.exe.pdf")).isEqualTo("report_exe.pdf");
+        assertThat(UploadDocumentUseCase.sanitizeFilename("evil\u202Ename.txt")).isEqualTo("evilname.txt");
+    }
+
+    @Test
+    void execute_storesRawFileUnderGeneratedDocumentIdInsteadOfUserFilename() {
+        Document registered = Document.create(tenantId, ownerId, "user_name.txt", SupportedFormat.TXT, metadata);
+        ParsedDocument parsed = new ParsedDocument(
+                "text", new ParsedMetadata("t", null, null, 1, 4),
+                SupportedFormat.TXT, ParsingStatus.SUCCESS, Instant.now());
+        Chunk chunk = Chunk.create(registered.getId(), tenantId, 0, "text", ChunkMetadata.of("sliding-window"));
+        EmbeddedChunk embedded = new EmbeddedChunk(chunk, new float[768]);
+
+        when(documentService.registerDocument(any())).thenReturn(registered);
+        when(documentParser.parse(content, SupportedFormat.TXT)).thenReturn(parsed);
+        when(fileStorage.store(anyString(), any(byte[].class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chunkingService.chunk(any(), any(), any())).thenReturn(List.of(chunk));
+        when(embeddingService.embed(anyList())).thenReturn(List.of(embedded));
+        when(chunkApplicationService.saveAll(anyList())).thenReturn(List.of(embedded));
+        when(documentIndexingService.index(anyList())).thenReturn(List.of(chunk));
+        when(documentService.updateDocument(any())).thenReturn(registered);
+
+        useCase.execute(new UploadDocumentCommand(
+                tenantId, ownerId, "../user.name.txt", SupportedFormat.TXT, metadata, content));
+
+        ArgumentCaptor<String> pathCaptor = ArgumentCaptor.forClass(String.class);
+        verify(fileStorage, times(2)).store(pathCaptor.capture(), any(byte[].class));
+        assertThat(pathCaptor.getAllValues().get(0))
+                .endsWith("/raw/" + registered.getId().value() + ".txt")
+                .doesNotContain("user");
+    }
 }

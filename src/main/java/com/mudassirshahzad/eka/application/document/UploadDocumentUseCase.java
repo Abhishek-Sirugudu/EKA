@@ -10,13 +10,16 @@ import com.mudassirshahzad.eka.domain.document.DocumentParser;
 import com.mudassirshahzad.eka.domain.document.FileStorage;
 import com.mudassirshahzad.eka.domain.document.ParsedDocument;
 import com.mudassirshahzad.eka.domain.document.SupportedFormat;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Deliberately <b>not</b> {@code @Transactional} at the class level (P05.5, ADR HD01). Every
@@ -30,8 +33,35 @@ import java.util.Objects;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class UploadDocumentUseCase {
+
+    static final long DEFAULT_MAX_FILE_BYTES = 104_857_600L;
+
+    private static final Set<String> ALLOWED_SNIFFED_MIMES = Set.of(
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/x-tika-ooxml",
+            "application/zip",
+            "application/msword",
+            "application/x-tika-msoffice",
+            "text/plain",
+            "text/csv",
+            "application/csv",
+            "text/html",
+            "text/markdown",
+            "text/x-markdown",
+            "application/json",
+            "application/xml",
+            "text/xml"
+    );
+
+    private static final Set<String> WINDOWS_RESERVED_NAMES = Set.of(
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    );
 
     private final DocumentApplicationService documentService;
     private final FileStorage                fileStorage;
@@ -41,6 +71,45 @@ public class UploadDocumentUseCase {
     private final ChunkApplicationService    chunkApplicationService;
     private final DocumentIndexingService    documentIndexingService;
     private final DomainEventPublisher       eventPublisher;
+    private final long                       maxFileBytes;
+
+    @Autowired
+    public UploadDocumentUseCase(
+            DocumentApplicationService documentService,
+            FileStorage fileStorage,
+            DocumentParser documentParser,
+            ChunkingService chunkingService,
+            EmbeddingService embeddingService,
+            ChunkApplicationService chunkApplicationService,
+            DocumentIndexingService documentIndexingService,
+            DomainEventPublisher eventPublisher,
+            @Value("${app.upload.max-file-bytes:104857600}") long maxFileBytes) {
+        this.documentService         = documentService;
+        this.fileStorage             = fileStorage;
+        this.documentParser          = documentParser;
+        this.chunkingService         = chunkingService;
+        this.embeddingService        = embeddingService;
+        this.chunkApplicationService = chunkApplicationService;
+        this.documentIndexingService = documentIndexingService;
+        this.eventPublisher          = eventPublisher;
+        if (maxFileBytes <= 0) {
+            throw new IllegalArgumentException("app.upload.max-file-bytes must be > 0 but was " + maxFileBytes);
+        }
+        this.maxFileBytes            = maxFileBytes;
+    }
+
+    UploadDocumentUseCase(
+            DocumentApplicationService documentService,
+            FileStorage fileStorage,
+            DocumentParser documentParser,
+            ChunkingService chunkingService,
+            EmbeddingService embeddingService,
+            ChunkApplicationService chunkApplicationService,
+            DocumentIndexingService documentIndexingService,
+            DomainEventPublisher eventPublisher) {
+        this(documentService, fileStorage, documentParser, chunkingService, embeddingService,
+                chunkApplicationService, documentIndexingService, eventPublisher, DEFAULT_MAX_FILE_BYTES);
+    }
 
     public Document execute(UploadDocumentCommand cmd) {
         Objects.requireNonNull(cmd,            "command must not be null");
@@ -51,6 +120,7 @@ public class UploadDocumentUseCase {
         if (cmd.filename() == null || cmd.filename().isBlank()) {
             throw new ApplicationException("filename must not be blank");
         }
+        String sanitizedFilename = sanitizeFilename(cmd.filename());
         Objects.requireNonNull(cmd.format(), "format must not be null");
 
         if (cmd.content() == null) {
@@ -59,21 +129,28 @@ public class UploadDocumentUseCase {
         if (cmd.content().length == 0) {
             throw new ApplicationException("content must not be empty");
         }
+        if (cmd.content().length > maxFileBytes) {
+            throw new ApplicationException(
+                    "File size " + cmd.content().length + " bytes exceeds maximum allowed " + maxFileBytes + " bytes");
+        }
 
-        SupportedFormat detectedFormat = SupportedFormat.fromFilename(cmd.filename()).orElse(null);
+        SupportedFormat detectedFormat = SupportedFormat.fromFilename(sanitizedFilename).orElse(null);
         if (detectedFormat != null && detectedFormat != cmd.format()) {
             throw new ApplicationException(
-                    "Format mismatch: filename '" + cmd.filename() + "' implies "
+                    "Format mismatch: filename '" + sanitizedFilename + "' implies "
                     + detectedFormat + " but " + cmd.format() + " was declared");
         }
 
+        documentParser.detectMimeType(cmd.content())
+                .ifPresent(sniffedMime -> validateSniffedMime(sniffedMime, cmd.format()));
+
         log.debug("Uploading document: filename={} format={} tenant={}",
-                cmd.filename(), cmd.format(), cmd.tenantId());
+                sanitizedFilename, cmd.format(), cmd.tenantId());
 
         // 1. Register — its own short transaction (DocumentApplicationService is @Transactional);
         //    committed and visible immediately, independent of everything that follows
         RegisterDocumentCommand registerCmd = new RegisterDocumentCommand(
-                cmd.tenantId(), cmd.ownerId(), cmd.filename(), cmd.format(), cmd.metadata());
+                cmd.tenantId(), cmd.ownerId(), sanitizedFilename, cmd.format(), cmd.metadata());
         Document document = documentService.registerDocument(registerCmd);
 
         try {
@@ -147,14 +224,66 @@ public class UploadDocumentUseCase {
     }
 
     private String rawRelativePath(Document document) {
-        String safeFilename = document.getFilename().replaceAll("[/\\\\]", "_");
+        String ext = document.getFormat().name().toLowerCase(Locale.ROOT);
         return document.getTenantId().value() + "/"
              + document.getId().value() + "/raw/"
-             + safeFilename;
+             + document.getId().value() + "." + ext;
     }
 
     private String parsedRelativePath(Document document) {
         return document.getTenantId().value() + "/"
              + document.getId().value() + "/parsed.txt";
+    }
+
+    static String sanitizeFilename(String rawFilename) {
+        // Strip any directory prefix (/ or \)
+        int lastSlash = Math.max(rawFilename.lastIndexOf('/'), rawFilename.lastIndexOf('\\'));
+        String base = lastSlash >= 0 ? rawFilename.substring(lastSlash + 1) : rawFilename;
+
+        // Remove control characters, null bytes, and Unicode bidi/format characters
+        StringBuilder cleaned = new StringBuilder(base.length());
+        for (int i = 0; i < base.length(); i++) {
+            char ch = base.charAt(i);
+            if (!Character.isISOControl(ch) && Character.getType(ch) != Character.FORMAT) {
+                cleaned.append(ch);
+            }
+        }
+        String sanitized = cleaned.toString().replace("..", "").trim();
+        // Strip leading/trailing dots and spaces
+        while (sanitized.startsWith(".") || sanitized.startsWith(" ")) {
+            sanitized = sanitized.substring(1);
+        }
+        while (sanitized.endsWith(".") || sanitized.endsWith(" ")) {
+            sanitized = sanitized.substring(0, sanitized.length() - 1);
+        }
+        if (sanitized.isBlank()) {
+            throw new ApplicationException("filename must not be blank after sanitization");
+        }
+        // Collapse double extensions (keep only the final extension)
+        int lastDot = sanitized.lastIndexOf('.');
+        String stem = lastDot > 0 ? sanitized.substring(0, lastDot).replace('.', '_') : sanitized;
+        String ext  = lastDot > 0 ? sanitized.substring(lastDot) : "";
+        if (WINDOWS_RESERVED_NAMES.contains(stem.toUpperCase(Locale.ROOT))) {
+            stem = "_" + stem;
+        }
+        return stem + ext;
+    }
+
+    private static void validateSniffedMime(String sniffedMime, SupportedFormat declaredFormat) {
+        int semicolonIdx = sniffedMime.indexOf(';');
+        String baseMime = (semicolonIdx >= 0 ? sniffedMime.substring(0, semicolonIdx) : sniffedMime)
+                .trim().toLowerCase(Locale.ROOT);
+        if (!ALLOWED_SNIFFED_MIMES.contains(baseMime)) {
+            throw new ApplicationException("Disallowed file content type detected: " + baseMime);
+        }
+        if ("application/pdf".equals(baseMime) && declaredFormat != SupportedFormat.PDF) {
+            throw new ApplicationException("Content type application/pdf does not match declared format " + declaredFormat);
+        }
+        if ("application/zip".equals(baseMime)
+                && declaredFormat != SupportedFormat.DOCX
+                && declaredFormat != SupportedFormat.PPTX
+                && declaredFormat != SupportedFormat.XLSX) {
+            throw new ApplicationException("Content type application/zip is only permitted for Office Open XML formats");
+        }
     }
 }

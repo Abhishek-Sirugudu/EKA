@@ -85,4 +85,15 @@ class LocalFileStorageAdapterTest {
     void delete_isIdempotentWhenFileDoesNotExist() {
         assertThatCode(() -> adapter.delete("nonexistent/file.txt")).doesNotThrowAnyException();
     }
+
+    @Test
+    void storeAndLoad_rejectPathTraversalOutsideDocumentRoot() {
+        byte[] content = "escape".getBytes(StandardCharsets.UTF_8);
+        assertThatExceptionOfType(FileStorageException.class)
+                .isThrownBy(() -> adapter.store("../escape.txt", content))
+                .withMessageContaining("outside document root");
+        assertThatExceptionOfType(FileStorageException.class)
+                .isThrownBy(() -> adapter.load("../../etc/passwd"))
+                .withMessageContaining("outside document root");
+    }
 }

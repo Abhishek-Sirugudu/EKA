@@ -7,6 +7,7 @@ import com.mudassirshahzad.eka.domain.document.ParsingStatus;
 import com.mudassirshahzad.eka.domain.document.SupportedFormat;
 import com.mudassirshahzad.eka.infrastructure.parsing.exception.DocumentParsingException;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.tika.Tika;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
@@ -23,12 +24,23 @@ import org.xml.sax.SAXException;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Optional;
 
 @Slf4j
 @Component
 public class TikaDocumentParserAdapter implements DocumentParser {
 
     private final AutoDetectParser parser = new AutoDetectParser();
+    private final Tika             tika   = new Tika();
+
+    @Override
+    public Optional<String> detectMimeType(byte[] content) {
+        if (content == null || content.length == 0) {
+            return Optional.empty();
+        }
+        String detected = tika.detect(content);
+        return (detected != null && !detected.isBlank()) ? Optional.of(detected) : Optional.empty();
+    }
 
     @Override
     public ParsedDocument parse(byte[] content, SupportedFormat format) {
