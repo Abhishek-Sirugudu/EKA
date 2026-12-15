@@ -83,6 +83,7 @@ public class PostgresBm25RetrievalAdapter implements RetrievalPort {
             WHERE
                 c.tenant_id = :tenantId
                 AND d.deleted_at IS NULL
+                AND d.status = 'INDEXED'
                 AND to_tsvector('english', c.content) @@ websearch_to_tsquery('english', :queryText)
             """;
 

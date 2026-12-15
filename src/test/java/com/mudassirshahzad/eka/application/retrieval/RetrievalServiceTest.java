@@ -433,6 +433,32 @@ class RetrievalServiceTest {
         assertThat(result.items()).hasSize(2);
     }
 
+    @Test
+    void retrieve_excludesChunksOfNonIndexedDocuments() {
+        RetrievedChunk indexedChunk = sampleChunk(0);
+        RetrievedChunk failedChunk  = sampleChunk(1);
+        Document indexedDoc = documentWithClassification(indexedChunk.documentId(), DocumentClassification.PUBLIC);
+        Document failedDoc  = Document.reconstitute(
+                failedChunk.documentId(), tenantId, userId, "bad.txt", SupportedFormat.TXT,
+                com.mudassirshahzad.eka.domain.document.DocumentStatus.FAILED,
+                DocumentMetadata.builder().classification(DocumentClassification.PUBLIC).build(),
+                null, null, 0, "error", java.time.Instant.now(), java.time.Instant.now(), null);
+
+        var raw = new RetrievalResult(List.of(indexedChunk, failedChunk),
+                new SearchMetadata(2, 5L, "hybrid"), "query");
+        when(retrievalPort.retrieve(any(), any(), any(), any())).thenReturn(raw);
+        when(documentRepository.findByIds(any())).thenReturn(List.of(indexedDoc, failedDoc));
+        when(classificationPolicyPort.isPermitted(any(), eq("PUBLIC"))).thenReturn(true);
+        when(classificationPolicyPort.isPermitted(any(), isNull())).thenReturn(false);
+        when(rankingPort.rank(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+
+        RetrievalResult result = service.retrieve(
+                new RetrievalRequest("query", tenantId, userId, roles, MetadataFilter.NONE, RetrievalOptions.DEFAULT));
+
+        assertThat(result.items()).hasSize(1);
+        assertThat(result.items().getFirst().documentId()).isEqualTo(indexedChunk.documentId());
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private RetrievedChunk sampleChunk(int rank) {

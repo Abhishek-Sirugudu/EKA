@@ -203,7 +203,9 @@ public class RetrievalService {
 
         Map<DocumentId, String> classificationByDocument = new HashMap<>();
         for (Document document : documentRepository.findByIds(documentIds)) {
-            classificationByDocument.put(document.getId(), classificationName(document));
+            if (document.isQueryable()) {
+                classificationByDocument.put(document.getId(), classificationName(document));
+            }
         }
 
         return chunks.stream()
