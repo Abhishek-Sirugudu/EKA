@@ -33,6 +33,7 @@ public class DocumentPersistenceMapper {
                 e.getParsedTextPath(),
                 e.getChunkCount(),
                 e.getIngestionError(),
+                e.getReconciliationRetries(),
                 e.getCreatedAt(),
                 e.getUpdatedAt(),
                 e.getDeletedAt()
@@ -56,6 +57,7 @@ public class DocumentPersistenceMapper {
                 .parsedTextPath(d.getParsedTextPath())
                 .chunkCount(d.getChunkCount())
                 .ingestionError(d.getIngestionError())
+                .reconciliationRetries(d.getReconciliationRetries())
                 .deletedAt(d.getDeletedAt())
                 .build();
         entity.setId(d.getId().value());
@@ -74,6 +76,7 @@ public class DocumentPersistenceMapper {
         entity.setParsedTextPath(d.getParsedTextPath());
         entity.setChunkCount(d.getChunkCount());
         entity.setIngestionError(d.getIngestionError());
+        entity.setReconciliationRetries(d.getReconciliationRetries());
         entity.setDeletedAt(d.getDeletedAt());
     }
 

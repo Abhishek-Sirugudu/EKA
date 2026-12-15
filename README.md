@@ -446,6 +446,8 @@ Override via environment variables or `application.yml`:
 | `WEAVIATE_API_KEY` | — optional |
 | `WEAVIATE_CONNECT_TIMEOUT_SECONDS` / `WEAVIATE_READ_TIMEOUT_SECONDS` | `5` / `20` — bounded Weaviate timeouts; **seconds**, matching the Weaviate client API (v0.8.2, ADR OR01) |
 | `RECONCILIATION_INTERVAL_MS` | `900000` (15 min) — how often Postgres↔Weaviate drift is reconciled (v0.8.2) |
+| `RECONCILIATION_GRACE_PERIOD_SECONDS` | `60` — minimum chunk age before reconciliation treats it as stuck |
+| `RECONCILIATION_MAX_RETRIES` | `3` — maximum reconciliation attempts before marking a document `FAILED` |
 | `RERANK_ENABLED` | `false` — enable the re-ranking stage; costs one model call per candidate (v0.8.3) |
 | `HYDE_ENABLED` | `false` — retrieve using a hypothetical answer rather than the raw question (v0.8.3) |
 | `DOCUMENT_STORAGE_ROOT` | `/data/documents` |

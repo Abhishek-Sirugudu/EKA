@@ -5,13 +5,22 @@ import com.mudassirshahzad.eka.application.document.EmbeddedChunk;
 import com.mudassirshahzad.eka.application.document.EmbeddingService;
 import com.mudassirshahzad.eka.domain.chunk.Chunk;
 import com.mudassirshahzad.eka.domain.chunk.ChunkRepository;
+import com.mudassirshahzad.eka.domain.chunk.VectorStore;
+import com.mudassirshahzad.eka.domain.document.Document;
+import com.mudassirshahzad.eka.domain.document.DocumentId;
+import com.mudassirshahzad.eka.domain.document.DocumentRepository;
+import com.mudassirshahzad.eka.domain.document.DocumentStatus;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Detects and repairs Postgres↔Weaviate drift (WP-3, ADR OR02).
@@ -43,28 +52,63 @@ import java.util.Objects;
 @Service
 public class ChunkReconciliationService {
 
+    private static final long DEFAULT_GRACE_PERIOD_SECONDS = 0L;
+    private static final int  DEFAULT_MAX_RETRIES          = 3;
+
     private final ChunkRepository         chunkRepository;
     private final EmbeddingService        embeddingService;
     private final DocumentIndexingService indexingService;
     private final MeterRegistry           meterRegistry;
+    private final DocumentRepository      documentRepository;
+    private final VectorStore             vectorStore;
     private final int                     batchSize;
+    private final long                    gracePeriodSeconds;
+    private final int                     maxRetries;
 
     public ChunkReconciliationService(
             ChunkRepository chunkRepository,
             EmbeddingService embeddingService,
             DocumentIndexingService indexingService,
             MeterRegistry meterRegistry,
-            @Value("${app.reconciliation.batch-size:100}") int batchSize
+            int batchSize
     ) {
-        this.chunkRepository  = Objects.requireNonNull(chunkRepository, "chunkRepository");
-        this.embeddingService = Objects.requireNonNull(embeddingService, "embeddingService");
-        this.indexingService  = Objects.requireNonNull(indexingService, "indexingService");
-        this.meterRegistry    = Objects.requireNonNull(meterRegistry, "meterRegistry");
+        this(chunkRepository, embeddingService, indexingService, meterRegistry,
+                null, null, batchSize, DEFAULT_GRACE_PERIOD_SECONDS, DEFAULT_MAX_RETRIES);
+    }
+
+    @Autowired
+    public ChunkReconciliationService(
+            ChunkRepository chunkRepository,
+            EmbeddingService embeddingService,
+            DocumentIndexingService indexingService,
+            MeterRegistry meterRegistry,
+            DocumentRepository documentRepository,
+            VectorStore vectorStore,
+            @Value("${app.reconciliation.batch-size:100}") int batchSize,
+            @Value("${app.reconciliation.grace-period-seconds:60}") long gracePeriodSeconds,
+            @Value("${app.reconciliation.max-retries:3}") int maxRetries
+    ) {
+        this.chunkRepository    = Objects.requireNonNull(chunkRepository, "chunkRepository");
+        this.embeddingService   = Objects.requireNonNull(embeddingService, "embeddingService");
+        this.indexingService    = Objects.requireNonNull(indexingService, "indexingService");
+        this.meterRegistry      = Objects.requireNonNull(meterRegistry, "meterRegistry");
+        this.documentRepository = documentRepository;
+        this.vectorStore        = vectorStore;
         if (batchSize <= 0) {
             throw new IllegalStateException(
                     "app.reconciliation.batch-size must be positive, but was " + batchSize);
         }
-        this.batchSize = batchSize;
+        if (gracePeriodSeconds < 0) {
+            throw new IllegalStateException(
+                    "app.reconciliation.grace-period-seconds must be >= 0, but was " + gracePeriodSeconds);
+        }
+        if (maxRetries <= 0) {
+            throw new IllegalStateException(
+                    "app.reconciliation.max-retries must be positive, but was " + maxRetries);
+        }
+        this.batchSize          = batchSize;
+        this.gracePeriodSeconds = gracePeriodSeconds;
+        this.maxRetries         = maxRetries;
     }
 
     /**
@@ -76,7 +120,9 @@ public class ChunkReconciliationService {
      * short transactions.
      */
     public ReconciliationResult reconcile() {
-        List<Chunk> unindexed = chunkRepository.findUnindexed(batchSize);
+        List<Chunk> unindexed = gracePeriodSeconds > 0
+                ? chunkRepository.findUnindexed(batchSize, Instant.now().minusSeconds(gracePeriodSeconds))
+                : chunkRepository.findUnindexed(batchSize);
         if (unindexed.isEmpty()) {
             return ReconciliationResult.nothingToDo();
         }
@@ -87,22 +133,31 @@ public class ChunkReconciliationService {
 
         int repaired = 0;
         int failed   = 0;
+        Set<DocumentId> repairedDocs = new HashSet<>();
+        Set<DocumentId> failedDocs   = new HashSet<>();
 
         // One chunk at a time: a single un-embeddable chunk must not prevent every other chunk in
         // the batch from being repaired. Throughput is not the constraint here — a reconciliation
         // pass is rare, and correctness of the surviving repairs matters more.
         for (Chunk chunk : unindexed) {
             try {
+                if (vectorStore != null && chunk.getVectorId() != null) {
+                    vectorStore.deleteByIds(List.of(chunk.getVectorId()));
+                }
                 List<EmbeddedChunk> embedded = embeddingService.embed(List.of(chunk));
                 indexingService.index(embedded);
                 repaired++;
+                repairedDocs.add(chunk.getDocumentId());
             } catch (RuntimeException ex) {
                 failed++;
+                failedDocs.add(chunk.getDocumentId());
                 // Chunk content is never logged (Security/Logging Policy); the id is enough to act on.
                 log.warn("Reconciliation could not repair chunk {}: {}",
                         chunk.getId(), ex.getClass().getSimpleName());
             }
         }
+
+        updateDocumentStatuses(repairedDocs, failedDocs);
 
         meterRegistry.counter("eka.reconciliation.repaired").increment(repaired);
         if (failed > 0) {
@@ -113,5 +168,40 @@ public class ChunkReconciliationService {
         log.info("Reconciliation pass complete: detected={} repaired={} failed={}",
                 unindexed.size(), repaired, failed);
         return new ReconciliationResult(unindexed.size(), repaired, failed);
+    }
+
+    private void updateDocumentStatuses(Set<DocumentId> repairedDocs, Set<DocumentId> failedDocs) {
+        if (documentRepository == null) {
+            return;
+        }
+        for (DocumentId docId : failedDocs) {
+            documentRepository.findById(docId).ifPresent(doc -> {
+                if (doc.getStatus() == DocumentStatus.DELETING || doc.getStatus() == DocumentStatus.FAILED) {
+                    return;
+                }
+                int retries = doc.incrementReconciliationRetries();
+                if (retries >= maxRetries) {
+                    doc.markFailed("Reconciliation failed after " + retries + " attempts");
+                }
+                documentRepository.save(doc);
+            });
+        }
+        for (DocumentId docId : repairedDocs) {
+            if (failedDocs.contains(docId)) {
+                continue;
+            }
+            documentRepository.findById(docId).ifPresent(doc -> {
+                if (doc.getStatus() == DocumentStatus.DELETING || doc.getStatus() == DocumentStatus.FAILED) {
+                    return;
+                }
+                List<Chunk> docChunks = chunkRepository.findByDocumentId(docId);
+                boolean allIndexed = !docChunks.isEmpty()
+                        && docChunks.stream().allMatch(c -> c.getVectorId() != null);
+                if (allIndexed && doc.getStatus() != DocumentStatus.INDEXED) {
+                    doc.markIndexedFromReconciliation(docChunks.size());
+                    documentRepository.save(doc);
+                }
+            });
+        }
     }
 }

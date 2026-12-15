@@ -6,8 +6,16 @@ import com.mudassirshahzad.eka.application.document.EmbeddingService;
 import com.mudassirshahzad.eka.domain.chunk.Chunk;
 import com.mudassirshahzad.eka.domain.chunk.ChunkMetadata;
 import com.mudassirshahzad.eka.domain.chunk.ChunkRepository;
+import com.mudassirshahzad.eka.domain.chunk.VectorStore;
+import com.mudassirshahzad.eka.domain.document.Document;
+import com.mudassirshahzad.eka.domain.document.DocumentClassification;
 import com.mudassirshahzad.eka.domain.document.DocumentId;
+import com.mudassirshahzad.eka.domain.document.DocumentMetadata;
+import com.mudassirshahzad.eka.domain.document.DocumentRepository;
+import com.mudassirshahzad.eka.domain.document.DocumentStatus;
+import com.mudassirshahzad.eka.domain.document.SupportedFormat;
 import com.mudassirshahzad.eka.domain.shared.TenantId;
+import com.mudassirshahzad.eka.domain.user.UserId;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,12 +23,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -147,5 +159,46 @@ class ChunkReconciliationServiceTest {
         assertThatThrownBy(() -> new ChunkReconciliationService(
                 chunkRepository, null, indexingService, meterRegistry, 100))
                 .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void gracePeriod_queriesOnlyChunksOlderThanGraceCutoff() {
+        DocumentRepository docRepo = mock(DocumentRepository.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        ChunkReconciliationService guarded = new ChunkReconciliationService(
+                chunkRepository, embeddingService, indexingService, meterRegistry,
+                docRepo, vectorStore, 50, 60L, 3);
+        when(chunkRepository.findUnindexed(eq(50), any(Instant.class))).thenReturn(List.of());
+
+        guarded.reconcile();
+
+        verify(chunkRepository).findUnindexed(eq(50), any(Instant.class));
+        verify(chunkRepository, never()).findUnindexed(50);
+    }
+
+    @Test
+    void failedRepair_incrementsRetriesAndMarksDocumentFailedAfterMaxRetries() {
+        DocumentRepository docRepo = mock(DocumentRepository.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        Document doc = Document.create(TenantId.generate(), UserId.generate(), "doc.txt", SupportedFormat.TXT,
+                DocumentMetadata.builder().classification(DocumentClassification.PUBLIC).build());
+        Chunk chunk = Chunk.create(doc.getId(), doc.getTenantId(), 0, "content", ChunkMetadata.of("sliding-window"));
+
+        ChunkReconciliationService capped = new ChunkReconciliationService(
+                chunkRepository, embeddingService, indexingService, meterRegistry,
+                docRepo, vectorStore, 50, 0L, 2);
+
+        when(chunkRepository.findUnindexed(50)).thenReturn(List.of(chunk));
+        when(embeddingService.embed(anyList())).thenThrow(new RuntimeException("ollama down"));
+        when(docRepo.findById(doc.getId())).thenReturn(Optional.of(doc));
+
+        capped.reconcile();
+        assertThat(doc.getReconciliationRetries()).isEqualTo(1);
+        assertThat(doc.getStatus()).isEqualTo(DocumentStatus.PENDING);
+
+        capped.reconcile();
+        assertThat(doc.getReconciliationRetries()).isEqualTo(2);
+        assertThat(doc.getStatus()).isEqualTo(DocumentStatus.FAILED);
+        assertThat(doc.getIngestionError()).contains("2 attempts");
     }
 }

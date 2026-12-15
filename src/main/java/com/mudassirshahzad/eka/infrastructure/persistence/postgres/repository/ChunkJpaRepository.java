@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,6 +26,14 @@ public interface ChunkJpaRepository extends JpaRepository<ChunkEntity, UUID> {
     /** Oldest-first so a persistent failure on one batch cannot starve newer chunks forever. */
     @Query("SELECT c FROM ChunkEntity c WHERE c.vectorId IS NULL ORDER BY c.createdAt ASC")
     List<ChunkEntity> findUnindexed(Pageable pageable);
+
+    @Query("SELECT c FROM ChunkEntity c " +
+           "WHERE c.vectorId IS NULL " +
+           "AND c.createdAt < :cutoff " +
+           "AND c.document.deletedAt IS NULL " +
+           "AND c.document.status NOT IN ('FAILED', 'DELETING') " +
+           "ORDER BY c.createdAt ASC")
+    List<ChunkEntity> findUnindexedOlderThan(@Param("cutoff") Instant cutoff, Pageable pageable);
 
     @Modifying
     @Query("DELETE FROM ChunkEntity c WHERE c.document.id = :documentId")

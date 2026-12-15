@@ -76,6 +76,10 @@ public class DocumentEntity extends AuditableEntity {
     @Column(name = "ingestion_error", columnDefinition = "TEXT")
     private String ingestionError;
 
+    @Column(name = "reconciliation_retries", nullable = false)
+    @Builder.Default
+    private int reconciliationRetries = 0;
+
     @Column(name = "deleted_at", columnDefinition = "TIMESTAMPTZ")
     private Instant deletedAt;
 }

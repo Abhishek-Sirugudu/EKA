@@ -2,6 +2,7 @@ package com.mudassirshahzad.eka.domain.chunk;
 
 import com.mudassirshahzad.eka.domain.document.DocumentId;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,6 +30,10 @@ public interface ChunkRepository {
      * @param limit maximum rows to return, so one reconciliation pass cannot load an unbounded set
      */
     List<Chunk> findUnindexed(int limit);
+
+    default List<Chunk> findUnindexed(int limit, Instant createdBefore) {
+        return findUnindexed(limit);
+    }
 
     void deleteByDocumentId(DocumentId documentId);
 }

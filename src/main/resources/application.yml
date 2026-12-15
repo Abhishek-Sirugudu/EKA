@@ -144,6 +144,8 @@ app:
     batch-size: ${RECONCILIATION_BATCH_SIZE:100}
     initial-delay-ms: ${RECONCILIATION_INITIAL_DELAY_MS:300000}
     interval-ms: ${RECONCILIATION_INTERVAL_MS:900000}
+    grace-period-seconds: ${RECONCILIATION_GRACE_PERIOD_SECONDS:60}
+    max-retries: ${RECONCILIATION_MAX_RETRIES:3}
   session:
     # Housekeeping only — an expired session is already rejected by its own expiry check, so this
     # bounds table growth rather than enforcing anything (WP-2, ADR RT01).

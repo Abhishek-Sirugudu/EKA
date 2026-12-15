@@ -1,10 +1,11 @@
 package com.mudassirshahzad.eka.infrastructure.reconciliation;
 
 import com.mudassirshahzad.eka.application.reconciliation.ChunkReconciliationService;
+import com.mudassirshahzad.eka.application.reconciliation.ReconciliationLock;
 import com.mudassirshahzad.eka.application.reconciliation.ReconciliationResult;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -33,11 +34,20 @@ import java.util.concurrent.atomic.AtomicLong;
 public class ReconciliationJob {
 
     private final ChunkReconciliationService reconciliationService;
+    private final ReconciliationLock         reconciliationLock;
     private final AtomicLong                 lastSuccessEpochMs = new AtomicLong(System.currentTimeMillis());
 
     public ReconciliationJob(ChunkReconciliationService reconciliationService,
                              MeterRegistry meterRegistry) {
+        this(reconciliationService, meterRegistry, null);
+    }
+
+    @Autowired
+    public ReconciliationJob(ChunkReconciliationService reconciliationService,
+                             MeterRegistry meterRegistry,
+                             ReconciliationLock reconciliationLock) {
         this.reconciliationService = reconciliationService;
+        this.reconciliationLock    = reconciliationLock;
 
         meterRegistry.gauge("eka.reconciliation.seconds_since_last_success", this,
                 job -> (System.currentTimeMillis() - job.lastSuccessEpochMs.get()) / 1000.0);
@@ -47,6 +57,11 @@ public class ReconciliationJob {
             initialDelayString = "${app.reconciliation.initial-delay-ms:300000}",
             fixedDelayString   = "${app.reconciliation.interval-ms:900000}")
     public void run() {
+        boolean locked = reconciliationLock == null || reconciliationLock.tryLock();
+        if (!locked) {
+            log.debug("Reconciliation skipped: another instance holds the advisory lock");
+            return;
+        }
         try {
             ReconciliationResult result = reconciliationService.reconcile();
             // Only a completed pass counts as success. A pass that repaired nothing because there
@@ -60,6 +75,14 @@ public class ReconciliationJob {
             // Deliberately does not update lastSuccessEpochMs: the gauge keeps climbing, which is
             // what makes a persistently failing job visible instead of silently absent.
             log.error("Reconciliation pass failed: {}", ex.getClass().getSimpleName(), ex);
+        } finally {
+            if (reconciliationLock != null) {
+                try {
+                    reconciliationLock.unlock();
+                } catch (RuntimeException ex) {
+                    log.warn("Failed to release reconciliation advisory lock: {}", ex.getMessage());
+                }
+            }
         }
     }
 }

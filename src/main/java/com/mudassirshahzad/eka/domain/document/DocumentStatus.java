@@ -6,10 +6,11 @@ public enum DocumentStatus {
     CHUNKING,
     EMBEDDING,
     INDEXED,
-    FAILED;
+    FAILED,
+    DELETING;
 
     public boolean isTerminal() {
-        return this == INDEXED || this == FAILED;
+        return this == INDEXED || this == FAILED || this == DELETING;
     }
 
     public boolean isProcessing() {

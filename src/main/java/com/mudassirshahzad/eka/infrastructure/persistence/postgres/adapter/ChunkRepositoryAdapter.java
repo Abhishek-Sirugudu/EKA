@@ -16,6 +16,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -104,6 +105,15 @@ public class ChunkRepositoryAdapter implements ChunkRepository {
     public List<Chunk> findUnindexed(int limit) {
         if (limit <= 0) return List.of();
         return chunkJpaRepository.findUnindexed(PageRequest.of(0, limit)).stream()
+                .map(mapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Chunk> findUnindexed(int limit, Instant createdBefore) {
+        if (limit <= 0) return List.of();
+        return chunkJpaRepository.findUnindexedOlderThan(createdBefore, PageRequest.of(0, limit)).stream()
                 .map(mapper::toDomain)
                 .toList();
     }

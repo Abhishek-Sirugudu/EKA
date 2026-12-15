@@ -19,6 +19,7 @@ public class Document {
     private String           parsedTextPath;
     private int              chunkCount;
     private String           ingestionError;
+    private int              reconciliationRetries;
     private final Instant    createdAt;
     private Instant          updatedAt;
     private Instant          deletedAt;
@@ -50,15 +51,28 @@ public class Document {
             int chunkCount, String ingestionError,
             Instant createdAt, Instant updatedAt, Instant deletedAt
     ) {
+        return reconstitute(id, tenantId, ownerId, filename, format, status, metadata,
+                rawContentPath, parsedTextPath, chunkCount, ingestionError, 0,
+                createdAt, updatedAt, deletedAt);
+    }
+
+    public static Document reconstitute(
+            DocumentId id, TenantId tenantId, UserId ownerId,
+            String filename, SupportedFormat format, DocumentStatus status,
+            DocumentMetadata metadata, String rawContentPath, String parsedTextPath,
+            int chunkCount, String ingestionError, int reconciliationRetries,
+            Instant createdAt, Instant updatedAt, Instant deletedAt
+    ) {
         Document doc = new Document(id, tenantId, ownerId, filename, format, createdAt);
-        doc.status         = status;
-        doc.metadata       = metadata;
-        doc.rawContentPath = rawContentPath;
-        doc.parsedTextPath = parsedTextPath;
-        doc.chunkCount     = chunkCount;
-        doc.ingestionError = ingestionError;
-        doc.updatedAt      = updatedAt;
-        doc.deletedAt      = deletedAt;
+        doc.status                = status;
+        doc.metadata              = metadata;
+        doc.rawContentPath        = rawContentPath;
+        doc.parsedTextPath        = parsedTextPath;
+        doc.chunkCount            = chunkCount;
+        doc.ingestionError        = ingestionError;
+        doc.reconciliationRetries = reconciliationRetries;
+        doc.updatedAt             = updatedAt;
+        doc.deletedAt             = deletedAt;
         return doc;
     }
 
@@ -98,6 +112,22 @@ public class Document {
     public void markFailed(String error) {
         this.ingestionError = error;
         transition(DocumentStatus.FAILED);
+    }
+
+    public void markDeleting() {
+        transition(DocumentStatus.DELETING);
+    }
+
+    public void markIndexedFromReconciliation(int chunkCount) {
+        this.chunkCount = chunkCount;
+        this.ingestionError = null;
+        transition(DocumentStatus.INDEXED);
+    }
+
+    public int incrementReconciliationRetries() {
+        this.reconciliationRetries++;
+        this.updatedAt = Instant.now();
+        return this.reconciliationRetries;
     }
 
     public void assignContentPath(String path) {
@@ -140,8 +170,9 @@ public class Document {
     public DocumentMetadata  getMetadata()        { return metadata; }
     public String            getRawContentPath()  { return rawContentPath; }
     public String            getParsedTextPath()  { return parsedTextPath; }
-    public int               getChunkCount()      { return chunkCount; }
-    public String            getIngestionError()  { return ingestionError; }
+    public int               getChunkCount()            { return chunkCount; }
+    public String            getIngestionError()        { return ingestionError; }
+    public int               getReconciliationRetries() { return reconciliationRetries; }
     public Instant           getCreatedAt()       { return createdAt; }
     public Instant           getUpdatedAt()       { return updatedAt; }
     public Instant           getDeletedAt()       { return deletedAt; }
