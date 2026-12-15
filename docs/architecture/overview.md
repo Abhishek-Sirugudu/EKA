@@ -245,7 +245,7 @@ The local development stack runs as a single Docker Compose file with five servi
 | `nginx` | `nginx:alpine` | 80, 443 | Reverse proxy and TLS |
 | `ka-api` | `ka-api:latest` | 8080 (internal) | Spring Boot application |
 | `postgres` | `postgres:16-alpine` | 5432 (internal) | Relational data |
-| `weaviate` | `semitechnologies/weaviate:1.25` | 8081 (internal) | Vector store |
+| `weaviate` | `semitechnologies/weaviate:1.25` | 8080, 50051 (internal) | Vector store |
 | `ollama` | `ollama/ollama:latest` | 11434 (internal) | LLM and embedding |
 
 Secrets are never in the Compose file. They are injected as environment variables from a `.env` file (excluded from version control) or a secrets manager in production.

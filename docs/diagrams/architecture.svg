@@ -134,7 +134,7 @@
   <text x="926" y="343" font-size="13" fill="#334155">Published Maven Library</text>
 
   <path d="M896,381 L902,388 L914,374" stroke="#16a34a" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="926" y="387" font-size="13" fill="#334155">819 Tests</text>
+  <text x="926" y="387" font-size="13" fill="#334155">828 Tests</text>
 
   <path d="M896,425 L902,432 L914,418" stroke="#16a34a" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="926" y="431" font-size="13" fill="#334155">11 ArchUnit Rules</text>

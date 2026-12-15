@@ -11,7 +11,7 @@
 [![GitHub Packages](https://img.shields.io/badge/GitHub_Packages-project--eka-8250df?style=flat-square&logo=github&logoColor=white)](https://github.com/mudassirshahzad/project-eka/packages)
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.16-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
-[![Tests](https://img.shields.io/badge/tests-819_passing-22c55e?style=flat-square)](CHANGELOG.md)
+[![Tests](https://img.shields.io/badge/tests-828_passing-22c55e?style=flat-square)](CHANGELOG.md)
 [![ArchUnit](https://img.shields.io/badge/ArchUnit-11_rules-16a34a?style=flat-square)](src/test/java/com/mudassirshahzad/eka/architecture/HexagonalArchitectureTest.java)
 [![License](https://img.shields.io/badge/license-Apache_2.0-64748b?style=flat-square)](LICENSE)
 
@@ -28,7 +28,7 @@
 - Hybrid Search *(v0.5.0)*
 - Zero external API dependency — embedding, generation and vector search all run on-premises
 - MCP & LangGraph Ready — architecturally (port interfaces align with both), not yet on the release roadmap; see [Roadmap](#release-roadmap)
-- 819 Automated Tests, 0 failures · 11 ArchUnit rules
+- 828 Automated Tests, 0 failures · 11 ArchUnit rules
 - Spring AI 1.1.8 — unified abstraction over embedding models and vector stores
 - Ollama — local embedding (`nomic-embed-text`, 768-dim) and generation (`qwen3`)
 - Weaviate 1.25 — vector store, tenant-isolated via a mandatory query-time filter
@@ -67,7 +67,7 @@ the repository block and the `read:packages` token setup.
 
 - **Latest Release** — [v0.8.5](https://github.com/mudassirshahzad/project-eka/releases/tag/v0.8.5)
 - **Published on GitHub Packages** — `com.mudassirshahzad:project-eka:0.8.5`
-- **819 Tests** — 0 failures, across 84 test classes
+- **828 Tests** — 0 failures, across 84 test classes
 - **11 ArchUnit Rules** — architecture enforced at build time
 - **Apache 2.0** — permissive open-source licence
 - **Production-ready architecture** — Hexagonal, DDD, provider-independent
@@ -113,7 +113,7 @@ Most RAG implementations are demos. They work for a single user, on a single mac
 |---|---|
 | **Current Release** | v0.8.5 — Security Remediation & Platform Enablement (EKA consumable as a library) |
 | **Document Pipeline** | `PENDING → PARSING → CHUNKING → EMBEDDING → INDEXED` ✅ |
-| **Automated Tests** | 819 passing, 0 failures · 84 test classes |
+| **Automated Tests** | 828 passing, 0 failures · 84 test classes |
 | **ArchUnit Rules** | 11 enforced at build time |
 | **CI** | GitHub Actions — build + full test suite + ArchUnit, dependency-review SCA gate, a verified `docker build`, and an external consumer smoke test, on every PR and push to `main`; the library is published to GitHub Packages on release tags |
 | **Schema Migrations** | Flyway V001–V019 (19 migrations) |
@@ -448,7 +448,7 @@ Override via environment variables or `application.yml`:
 | `DOCUMENT_STORAGE_ROOT` | `/data/documents` |
 | `SERVER_PORT` | `8080` |
 | `MANAGEMENT_PORT` | same as `SERVER_PORT` — set to a different value to isolate actuator endpoints onto a separate port, outside the JWT-based `SecurityFilterChain` (v0.6.0) |
-| `app.ollama.connect-timeout-ms` / `app.ollama.read-timeout-ms` | `5000` / `60000` — Ollama HTTP connect/read timeouts (v0.6.0; standard Spring relaxed binding, e.g. `APP_OLLAMA_CONNECT_TIMEOUT_MS`) |
+| `app.ollama.connect-timeout-ms` / `app.ollama.read-timeout-ms` / `app.ollama.overall-timeout-ms` | `5000` / `60000` / `120000` — Ollama HTTP connect/read timeouts and overall retry wall-clock cap (standard Spring relaxed binding, e.g. `APP_OLLAMA_OVERALL_TIMEOUT_MS`) |
 
 ### Observability
 
