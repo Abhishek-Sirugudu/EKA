@@ -108,7 +108,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrityViolation(DataIntegrityViolationException ex) {
-        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage(), ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
                 "The request could not be completed — check that referenced resources exist.");
     }
@@ -145,7 +145,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler({GenerationException.class, RetrievalException.class, LlmException.class})
     public ProblemDetail handleUpstreamFailure(RuntimeException ex) {
-        log.error("Upstream RAG pipeline failure: {}", ex.getClass().getSimpleName());
+        log.error("Upstream RAG pipeline failure: {}", ex.getClass().getSimpleName(), ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY,
                 "The request could not be completed due to an upstream failure.");
     }
