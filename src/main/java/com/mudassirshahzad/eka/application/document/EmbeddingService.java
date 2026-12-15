@@ -3,6 +3,7 @@ package com.mudassirshahzad.eka.application.document;
 import com.mudassirshahzad.eka.domain.chunk.Chunk;
 import com.mudassirshahzad.eka.domain.chunk.EmbeddingProvider;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -14,19 +15,28 @@ import java.util.List;
 @Service
 public class EmbeddingService {
 
-    private static final long INITIAL_BACKOFF_MS = 100L;
-    private static final long MAX_BACKOFF_MS     = 1000L;
-    private static final int  MAX_RETRIES        = 3;
+    private static final long INITIAL_BACKOFF_MS      = 100L;
+    private static final long MAX_BACKOFF_MS          = 1000L;
+    private static final int  MAX_RETRIES             = 3;
+    private static final long DEFAULT_OVERALL_TIMEOUT = 120_000L;
 
     private final EmbeddingProvider embeddingProvider;
     private final int               batchSize;
+    private final long              overallTimeoutMs;
 
+    public EmbeddingService(EmbeddingProvider embeddingProvider, int batchSize) {
+        this(embeddingProvider, batchSize, DEFAULT_OVERALL_TIMEOUT);
+    }
+
+    @Autowired
     public EmbeddingService(
             EmbeddingProvider embeddingProvider,
-            @Value("${app.ingestion.embedding-batch-size:32}") int batchSize
+            @Value("${app.ingestion.embedding-batch-size:32}") int batchSize,
+            @Value("${app.ollama.overall-timeout-ms:120000}") long overallTimeoutMs
     ) {
         this.embeddingProvider = embeddingProvider;
         this.batchSize         = batchSize;
+        this.overallTimeoutMs  = overallTimeoutMs > 0 ? overallTimeoutMs : DEFAULT_OVERALL_TIMEOUT;
     }
 
     public List<EmbeddedChunk> embed(List<Chunk> chunks) {
@@ -54,6 +64,7 @@ public class EmbeddingService {
     }
 
     private List<float[]> embedWithRetry(List<String> texts) {
+        long      startNano     = System.nanoTime();
         long      backoff       = INITIAL_BACKOFF_MS;
         Exception lastException = null;
         for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
@@ -61,16 +72,20 @@ public class EmbeddingService {
                 return embeddingProvider.embed(texts);
             } catch (Exception ex) {
                 lastException = ex;
-                if (attempt < MAX_RETRIES) {
+                long elapsedMs = (System.nanoTime() - startNano) / 1_000_000L;
+                if (attempt < MAX_RETRIES && elapsedMs < overallTimeoutMs) {
+                    long sleepMs = Math.min(backoff, overallTimeoutMs - elapsedMs);
                     log.warn("Embedding attempt {}/{} failed, retrying in {}ms: {}",
-                            attempt, MAX_RETRIES, backoff, ex.getMessage());
+                            attempt, MAX_RETRIES, sleepMs, ex.getMessage());
                     try {
-                        Thread.sleep(backoff);
+                        Thread.sleep(sleepMs);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         throw new RuntimeException("Interrupted during embedding retry", ie);
                     }
                     backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+                } else {
+                    break;
                 }
             }
         }

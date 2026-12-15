@@ -171,4 +171,63 @@ class LlmRerankAdapterTest {
         assertThatThrownBy(() -> new LlmRerankAdapter(null, 20))
                 .isInstanceOf(NullPointerException.class);
     }
+
+    @Test
+    void parsesJsonScoreResponses() {
+        List<RetrievedChunk> candidates = List.of(chunk("alpha", 0), chunk("bravo", 1), chunk("charlie", 2));
+        LlmRerankAdapter adapter = new LlmRerankAdapter(
+                scorer(Map.of(
+                        "alpha", "{\"score\": 0.15}",
+                        "bravo", "{\"score\": 0.92}",
+                        "charlie", "{\"score\": 0.55}")),
+                20);
+
+        assertThat(adapter.rerank("q", candidates, 3)).extracting(RetrievedChunk::content)
+                .containsExactly("bravo", "charlie", "alpha");
+    }
+
+    @Test
+    void malformedJsonOutput_fallsBackToOriginalOrder() {
+        List<RetrievedChunk> candidates = List.of(chunk("first", 0), chunk("second", 1), chunk("third", 2));
+        LlmRerankAdapter adapter = new LlmRerankAdapter(
+                scorer(Map.of(
+                        "first", "{\"score\": 0.8",
+                        "second", "{\"score\": \"not-a-number\"}",
+                        "third", "{\"other\": 0.9}")),
+                20);
+
+        assertThat(adapter.rerank("q", candidates, 3)).extracting(RetrievedChunk::content)
+                .containsExactly("first", "second", "third");
+    }
+
+    @Test
+    void truncatedOutput_fallsBackToOriginalOrder() {
+        List<RetrievedChunk> candidates = List.of(chunk("first", 0), chunk("second", 1));
+        LlmPort truncatedScorer = request -> {
+            String score = request.promptRequest().userText().contains("second") ? "0.99" : "0.10";
+            return new LlmResponse(score, FinishReason.LENGTH, "stub", 0, 0, 0L);
+        };
+        LlmRerankAdapter adapter = new LlmRerankAdapter(truncatedScorer, 20);
+
+        assertThat(adapter.rerank("q", candidates, 2)).extracting(RetrievedChunk::content)
+                .containsExactly("first", "second");
+    }
+
+    @Test
+    void tokenLimitScalesWithCandidateCount() {
+        List<RetrievedChunk> candidates = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            candidates.add(chunk("c" + i, i));
+        }
+        List<Integer> maxTokensSeen = new ArrayList<>();
+        LlmPort capturing = request -> {
+            maxTokensSeen.add(request.options().maxTokens());
+            return new LlmResponse("{\"score\": 0.5}", FinishReason.STOP, "stub", 0, 0, 0L);
+        };
+
+        new LlmRerankAdapter(capturing, 20).rerank("q", candidates, 5);
+
+        assertThat(maxTokensSeen).isNotEmpty();
+        assertThat(maxTokensSeen.getFirst()).isEqualTo(160);
+    }
 }

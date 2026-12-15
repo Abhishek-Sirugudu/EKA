@@ -227,6 +227,46 @@ class OllamaLlmAdapterTest {
         assertThat(result.finishReason()).isEqualTo(FinishReason.STOP);
     }
 
+    // ── Qwen3 <think> stripping ───────────────────────────────────────────────
+
+    @Test
+    void generate_stripsQwen3ThinkTagsFromResponseText() {
+        stubResponse("<think>Let me analyze this step by step.\nStep 1: check context.</think>\n\nRAG stands for Retrieval-Augmented Generation.",
+                "stop", 100, 50, DEFAULT_MODEL);
+
+        LlmResponse result = adapter.generate(defaultRequest());
+
+        assertThat(result.generatedText()).isEqualTo("RAG stands for Retrieval-Augmented Generation.");
+        assertThat(result.generatedText()).doesNotContain("<think>");
+        assertThat(result.generatedText()).doesNotContain("analyze this step by step");
+    }
+
+    @Test
+    void generate_stripsUnclosedThinkBlockWhenTruncated() {
+        stubResponse("<think>Still thinking about the question without closing tag",
+                "length", 100, 50, DEFAULT_MODEL);
+
+        LlmResponse result = adapter.generate(defaultRequest());
+
+        assertThat(result.generatedText()).isEmpty();
+    }
+
+    // ── Overall timeout caps retries ──────────────────────────────────────────
+
+    @Test
+    void generate_stopsRetryingWhenOverallTimeoutExceeded() {
+        OllamaLlmAdapter shortTimeoutAdapter = new OllamaLlmAdapter(chatModel, DEFAULT_MODEL, 10L);
+        when(chatModel.call(any(Prompt.class))).thenAnswer(inv -> {
+            Thread.sleep(20L);
+            throw new RuntimeException("slow failure");
+        });
+
+        assertThatThrownBy(() -> shortTimeoutAdapter.generate(defaultRequest()))
+                .isInstanceOf(LlmProviderUnavailableException.class);
+
+        verify(chatModel, times(1)).call(any(Prompt.class));
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private LlmRequest defaultRequest() {

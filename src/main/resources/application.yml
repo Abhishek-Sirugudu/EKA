@@ -46,6 +46,10 @@ spring:
       max-request-size: 110MB
 
   ai:
+    # Disable Spring AI's built-in RetryTemplate (default 10 attempts) so it cannot compound
+    # with OllamaLlmAdapter / EmbeddingService's bounded 3-attempt retry loop.
+    retry:
+      max-attempts: 1
     ollama:
       base-url: ${OLLAMA_URL:http://localhost:11434}
       chat:
@@ -100,6 +104,8 @@ app:
   ollama:
     connect-timeout-ms: 5000
     read-timeout-ms: 60000
+    # Caps total wall-clock time (attempts + backoff) across OllamaLlmAdapter / EmbeddingService retries.
+    overall-timeout-ms: 120000
   ingestion:
     chunk-size: 512
     chunk-overlap: 64
@@ -193,6 +199,10 @@ spring:
   jpa:
     show-sql: true
   ai:
+    # Disable Spring AI's built-in RetryTemplate (default 10 attempts) so it cannot compound
+    # with OllamaLlmAdapter / EmbeddingService's bounded 3-attempt retry loop.
+    retry:
+      max-attempts: 1
     ollama:
       base-url: http://localhost:11434
 

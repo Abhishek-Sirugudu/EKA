@@ -17,6 +17,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * {@link LlmPort} implementation backed by the Ollama chat model via Spring AI.
@@ -51,18 +53,37 @@ import java.util.Objects;
 @Component
 public class OllamaLlmAdapter implements LlmPort {
 
-    private static final long INITIAL_BACKOFF_MS = 100L;
-    private static final long MAX_BACKOFF_MS     = 1000L;
-    private static final int  MAX_RETRIES        = 3;
+    private static final long INITIAL_BACKOFF_MS       = 100L;
+    private static final long MAX_BACKOFF_MS           = 1000L;
+    private static final int  MAX_RETRIES              = 3;
+    private static final long DEFAULT_OVERALL_TIMEOUT  = 120_000L;
+
+    /**
+     * Matches Qwen3-style {@code <think>...</think>} reasoning blocks (including multiline) as
+     * well as unclosed trailing {@code <think>...} blocks when generation is truncated mid-thought.
+     */
+    private static final Pattern THINK_BLOCK_PATTERN =
+            Pattern.compile("(?is)<think>.*?(?:</think>|$)");
 
     private final ChatModel chatModel;
     private final String    defaultModelName;
+    private final long      overallTimeoutMs;
 
+    public OllamaLlmAdapter(ChatModel chatModel, String defaultModelName) {
+        this(chatModel, defaultModelName, DEFAULT_OVERALL_TIMEOUT);
+    }
+
+    @Autowired
     public OllamaLlmAdapter(
             ChatModel chatModel,
-            @Value("${spring.ai.ollama.chat.model:qwen3}") String defaultModelName) {
+            @Value("${spring.ai.ollama.chat.model:qwen3}") String defaultModelName,
+            @Value("${app.ollama.overall-timeout-ms:120000}") long overallTimeoutMs) {
         this.chatModel        = Objects.requireNonNull(chatModel,        "chatModel must not be null");
         this.defaultModelName = Objects.requireNonNull(defaultModelName, "defaultModelName must not be null");
+        if (overallTimeoutMs <= 0) {
+            throw new IllegalArgumentException("overallTimeoutMs must be > 0 but was " + overallTimeoutMs);
+        }
+        this.overallTimeoutMs = overallTimeoutMs;
     }
 
     @Override
@@ -74,7 +95,7 @@ public class OllamaLlmAdapter implements LlmPort {
 
         try {
             Prompt       prompt   = buildPrompt(request.promptRequest(), request.options(), activeModel);
-            ChatResponse response = callWithRetry(prompt);
+            ChatResponse response = callWithRetry(prompt, startNano);
             long         latency  = elapsedMs(startNano);
 
             LlmResponse result = toResponse(response, activeModel, latency);
@@ -96,7 +117,7 @@ public class OllamaLlmAdapter implements LlmPort {
         return options.hasModelOverride() ? options.modelNameOverride() : defaultModelName;
     }
 
-    private ChatResponse callWithRetry(Prompt prompt) {
+    private ChatResponse callWithRetry(Prompt prompt, long startNano) {
         long             backoff       = INITIAL_BACKOFF_MS;
         RuntimeException lastException = null;
 
@@ -105,11 +126,16 @@ public class OllamaLlmAdapter implements LlmPort {
                 return chatModel.call(prompt);
             } catch (RuntimeException ex) {
                 lastException = ex;
-                if (attempt < MAX_RETRIES) {
+                long elapsed = elapsedMs(startNano);
+                if (attempt < MAX_RETRIES && elapsed < overallTimeoutMs) {
+                    long remaining = overallTimeoutMs - elapsed;
+                    long sleepMs = Math.min(backoff, remaining);
                     log.warn("LLM call attempt {}/{} failed, retrying in {}ms: {}",
-                            attempt, MAX_RETRIES, backoff, ex.getMessage());
-                    sleepBackoff(backoff);
+                            attempt, MAX_RETRIES, sleepMs, ex.getMessage());
+                    sleepBackoff(sleepMs);
                     backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+                } else {
+                    break;
                 }
             }
         }
@@ -166,10 +192,17 @@ public class OllamaLlmAdapter implements LlmPort {
     private static String extractText(ChatResponse response) {
         try {
             String text = response.getResult().getOutput().getText();
-            return text != null ? text : "";
+            return stripThinkingTags(text);
         } catch (Exception ignored) {
             return "";
         }
+    }
+
+    static String stripThinkingTags(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        return THINK_BLOCK_PATTERN.matcher(text).replaceAll("").strip();
     }
 
     private static FinishReason mapFinishReason(ChatResponse response) {
