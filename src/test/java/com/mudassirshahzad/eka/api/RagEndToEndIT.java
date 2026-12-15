@@ -10,7 +10,10 @@ import com.mudassirshahzad.eka.application.retrieval.RetrievalService;
 import com.mudassirshahzad.eka.domain.chunk.ChunkId;
 import com.mudassirshahzad.eka.domain.conversation.Citation;
 import com.mudassirshahzad.eka.domain.generation.model.GeneratedResponse;
+import com.mudassirshahzad.eka.domain.query.MetadataFilter;
+import com.mudassirshahzad.eka.domain.retrieval.model.RetrievalOptions;
 import com.mudassirshahzad.eka.domain.retrieval.model.RetrievalResult;
+import com.mudassirshahzad.eka.domain.retrieval.port.RetrievalPort;
 import com.mudassirshahzad.eka.domain.shared.AuditLog;
 import com.mudassirshahzad.eka.domain.shared.AuditLogRepository;
 import com.mudassirshahzad.eka.domain.shared.PageRequest;
@@ -30,6 +33,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -87,6 +91,7 @@ class RagEndToEndIT {
     @Autowired private ChunkJpaRepository    chunkJpaRepository;
     @Autowired private RefreshTokenRepository refreshTokenRepository;
     @Autowired private AuditLogRepository     auditLogRepository;
+    @Autowired @Qualifier("bm25Retrieval") private RetrievalPort bm25RetrievalPort;
 
     @MockitoBean private RetrievalService  retrievalService;
     @MockitoBean private GenerationService generationService;
@@ -794,5 +799,57 @@ class RagEndToEndIT {
                                 {"email":"Admin.User@example.com","password":"user-secret-123","roles":["USER"]}
                                 """))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void crossTenantIsolation_preventsReadingSearchingAndDeletingOtherTenantsResources_realDatabaseProof() throws Exception {
+        TenantEntity tenant1 = persistTenant();
+        TenantEntity tenant2 = persistTenant();
+        UserEntity   user1   = persistUser(tenant1);
+        UserEntity   user2   = persistUser(tenant2);
+
+        DocumentEntity doc2 = persistDocument(tenant2, user2, "PUBLIC");
+        persistChunk(doc2, tenant2, "secret-quantum-token-999 only in tenant two");
+
+        String token1 = tokenFor(user1.getId(), tenant1.getId(), Set.of(UserRole.ADMIN));
+        String token2 = tokenFor(user2.getId(), tenant2.getId(), Set.of(UserRole.ADMIN));
+
+        // Tenant 2 creates a conversation
+        MvcResult convCreate = mockMvc.perform(post("/api/v1/conversations")
+                        .header("Authorization", "Bearer " + token2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Tenant 2 private"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID tenant2ConvId = UUID.fromString(
+                objectMapper.readTree(convCreate.getResponse().getContentAsString()).get("id").asText());
+
+        // Tenant 1 cannot read or delete Tenant 2's document (returns 404, row remains intact)
+        mockMvc.perform(get("/api/v1/documents/{id}", doc2.getId())
+                        .header("Authorization", "Bearer " + token1))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/documents/{id}", doc2.getId())
+                        .header("Authorization", "Bearer " + token1))
+                .andExpect(status().isNotFound());
+        assertThat(documentJpaRepository.findById(doc2.getId())).isPresent();
+
+        // Tenant 1 cannot read or delete Tenant 2's conversation
+        mockMvc.perform(get("/api/v1/conversations/{id}", tenant2ConvId)
+                        .header("Authorization", "Bearer " + token1))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/conversations/{id}", tenant2ConvId)
+                        .header("Authorization", "Bearer " + token1))
+                .andExpect(status().isNotFound());
+
+        // Tenant 1 BM25 search cannot retrieve Tenant 2's chunks; Tenant 2 can
+        RetrievalResult t1Search = bm25RetrievalPort.retrieve(
+                "secret-quantum-token-999", TenantId.of(tenant1.getId()), MetadataFilter.NONE, RetrievalOptions.DEFAULT);
+        RetrievalResult t2Search = bm25RetrievalPort.retrieve(
+                "secret-quantum-token-999", TenantId.of(tenant2.getId()), MetadataFilter.NONE, RetrievalOptions.DEFAULT);
+
+        assertThat(t1Search.items()).isEmpty();
+        assertThat(t2Search.items()).hasSize(1);
     }
 }
