@@ -38,6 +38,10 @@ public interface DocumentRepository {
 
     void softDelete(DocumentId id);
 
+    default List<Document> findByStatus(DocumentStatus status, int limit) {
+        return List.of();
+    }
+
     /**
      * Count of documents with no classification set — used by the P06.2 backfill-verification
      * startup check, never by an authorization decision itself (which always fails closed on

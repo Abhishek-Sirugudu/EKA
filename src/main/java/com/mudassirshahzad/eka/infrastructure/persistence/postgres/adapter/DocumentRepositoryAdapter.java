@@ -121,4 +121,15 @@ public class DocumentRepositoryAdapter implements DocumentRepository {
     public long countUnclassified() {
         return documentJpaRepository.countByClassificationIsNull();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Document> findByStatus(com.mudassirshahzad.eka.domain.document.DocumentStatus status, int limit) {
+        if (limit <= 0) return List.of();
+        return documentJpaRepository.findByStatusOrderByUpdatedAtAsc(
+                        status.name(), org.springframework.data.domain.PageRequest.of(0, limit))
+                .stream()
+                .map(mapper::toDomain)
+                .toList();
+    }
 }

@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +24,8 @@ public interface DocumentJpaRepository extends JpaRepository<DocumentEntity, UUI
     Page<DocumentEntity> findByTenant(TenantEntity tenant, Pageable pageable);
 
     Page<DocumentEntity> findByOwnerAndTenant(UserEntity owner, TenantEntity tenant, Pageable pageable);
+
+    List<DocumentEntity> findByStatusOrderByUpdatedAtAsc(String status, Pageable pageable);
 
     /**
      * Authorization Filter (P06.2): {@code d.classification} mapped to its numeric level exactly

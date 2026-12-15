@@ -83,6 +83,14 @@ public class DocumentApplicationService {
         return documentRepository.save(document);
     }
 
+    public Document markDeleting(DeleteDocumentCommand cmd) {
+        Document document = documentRepository.findByIdAndTenantId(cmd.documentId(), cmd.tenantId())
+                .orElseThrow(() -> new ResourceNotFoundException("Document", cmd.documentId().value().toString()));
+        requireClassificationClearance(document, cmd.roles(), cmd.documentId());
+        document.markDeleting();
+        return documentRepository.save(document);
+    }
+
     public void deleteDocument(DeleteDocumentCommand cmd) {
         Document document = documentRepository.findByIdAndTenantId(cmd.documentId(), cmd.tenantId())
                 .orElseThrow(() -> new ResourceNotFoundException("Document", cmd.documentId().value().toString()));
