@@ -146,7 +146,9 @@ public class DocumentController {
                     Map.of("format", format.name(), "classification", parsedClassification.name()));
         }
         DocumentResponse response = DocumentResponse.from(document);
-        return ResponseEntity.created(URI.create("/api/v1/documents/" + response.id())).body(response);
+        return ResponseEntity.accepted()
+                .location(URI.create("/api/v1/documents/" + response.id()))
+                .body(response);
     }
 
     @GetMapping("/{documentId}")

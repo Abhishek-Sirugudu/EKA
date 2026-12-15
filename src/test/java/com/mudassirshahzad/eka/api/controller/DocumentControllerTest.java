@@ -110,7 +110,7 @@ class DocumentControllerTest {
 
         mockMvc.perform(multipart("/api/v1/documents").file(file)
                         .param("classification", "PUBLIC").with(authenticated()))
-                .andExpect(status().isCreated())
+                .andExpect(status().isAccepted())
                 .andExpect(header().string("Location", "/api/v1/documents/" + document.getId().value()))
                 .andExpect(jsonPath("$.filename").value("report.pdf"))
                 .andExpect(jsonPath("$.status").value("PENDING"));

@@ -352,4 +352,26 @@ class UploadDocumentUseCaseTest {
                 .endsWith("/raw/" + registered.getId().value() + ".txt")
                 .doesNotContain("user");
     }
+
+    @Test
+    void execute_whenAsyncExecutorSaturated_marksDocumentFailedAndThrows() {
+        DocumentIngestionWorker worker = org.mockito.Mockito.mock(DocumentIngestionWorker.class);
+        UploadDocumentUseCase asyncUseCase = new UploadDocumentUseCase(
+                documentService, fileStorage, documentParser, chunkingService,
+                embeddingService, chunkApplicationService, documentIndexingService, eventPublisher,
+                worker, UploadDocumentUseCase.DEFAULT_MAX_FILE_BYTES);
+
+        Document registered = Document.create(tenantId, ownerId, "doc.txt", SupportedFormat.TXT, metadata);
+        when(documentService.registerDocument(any())).thenReturn(registered);
+        when(worker.ingestAsync(any(), any(), any()))
+                .thenThrow(new org.springframework.core.task.TaskRejectedException("pool full"));
+
+        assertThatExceptionOfType(ApplicationException.class)
+                .isThrownBy(() -> asyncUseCase.execute(
+                        new UploadDocumentCommand(tenantId, ownerId, "doc.txt", SupportedFormat.TXT, metadata, content)))
+                .withMessageContaining("queue is full");
+
+        assertThat(registered.getStatus()).isEqualTo(DocumentStatus.FAILED);
+        verify(documentService).updateDocument(registered);
+    }
 }

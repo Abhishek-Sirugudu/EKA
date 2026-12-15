@@ -13,6 +13,7 @@ import com.mudassirshahzad.eka.domain.document.SupportedFormat;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -71,6 +72,7 @@ public class UploadDocumentUseCase {
     private final ChunkApplicationService    chunkApplicationService;
     private final DocumentIndexingService    documentIndexingService;
     private final DomainEventPublisher       eventPublisher;
+    private final DocumentIngestionWorker    ingestionWorker;
     private final long                       maxFileBytes;
 
     @Autowired
@@ -83,6 +85,7 @@ public class UploadDocumentUseCase {
             ChunkApplicationService chunkApplicationService,
             DocumentIndexingService documentIndexingService,
             DomainEventPublisher eventPublisher,
+            DocumentIngestionWorker ingestionWorker,
             @Value("${app.upload.max-file-bytes:104857600}") long maxFileBytes) {
         this.documentService         = documentService;
         this.fileStorage             = fileStorage;
@@ -92,6 +95,7 @@ public class UploadDocumentUseCase {
         this.chunkApplicationService = chunkApplicationService;
         this.documentIndexingService = documentIndexingService;
         this.eventPublisher          = eventPublisher;
+        this.ingestionWorker         = ingestionWorker;
         if (maxFileBytes <= 0) {
             throw new IllegalArgumentException("app.upload.max-file-bytes must be > 0 but was " + maxFileBytes);
         }
@@ -106,9 +110,23 @@ public class UploadDocumentUseCase {
             EmbeddingService embeddingService,
             ChunkApplicationService chunkApplicationService,
             DocumentIndexingService documentIndexingService,
+            DomainEventPublisher eventPublisher,
+            long maxFileBytes) {
+        this(documentService, fileStorage, documentParser, chunkingService, embeddingService,
+                chunkApplicationService, documentIndexingService, eventPublisher, null, maxFileBytes);
+    }
+
+    UploadDocumentUseCase(
+            DocumentApplicationService documentService,
+            FileStorage fileStorage,
+            DocumentParser documentParser,
+            ChunkingService chunkingService,
+            EmbeddingService embeddingService,
+            ChunkApplicationService chunkApplicationService,
+            DocumentIndexingService documentIndexingService,
             DomainEventPublisher eventPublisher) {
         this(documentService, fileStorage, documentParser, chunkingService, embeddingService,
-                chunkApplicationService, documentIndexingService, eventPublisher, DEFAULT_MAX_FILE_BYTES);
+                chunkApplicationService, documentIndexingService, eventPublisher, null, DEFAULT_MAX_FILE_BYTES);
     }
 
     public Document execute(UploadDocumentCommand cmd) {
@@ -152,6 +170,18 @@ public class UploadDocumentUseCase {
         RegisterDocumentCommand registerCmd = new RegisterDocumentCommand(
                 cmd.tenantId(), cmd.ownerId(), sanitizedFilename, cmd.format(), cmd.metadata());
         Document document = documentService.registerDocument(registerCmd);
+
+        if (ingestionWorker != null) {
+            try {
+                ingestionWorker.ingestAsync(document.getId(), cmd.content(), cmd.format());
+                return document;
+            } catch (TaskRejectedException ex) {
+                log.error("Ingestion executor saturated; marking document FAILED: id={}", document.getId(), ex);
+                document.markFailed("Ingestion queue is full; please retry later");
+                documentService.updateDocument(document);
+                throw new ApplicationException("Ingestion queue is full; please retry later");
+            }
+        }
 
         try {
             // 2. Begin parsing
