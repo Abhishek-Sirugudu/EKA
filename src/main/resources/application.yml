@@ -101,6 +101,7 @@ app:
     bcrypt-strength: ${BCRYPT_STRENGTH:12}
   login-rate-limit:
     max-attempts-per-minute: ${LOGIN_RATE_LIMIT_PER_MINUTE:10}
+    trusted-proxies: ${TRUSTED_PROXIES:}
   request:
     max-body-bytes: ${MAX_REQUEST_BODY_BYTES:1048576}
   ollama:

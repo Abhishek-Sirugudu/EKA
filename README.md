@@ -435,6 +435,7 @@ Override via environment variables or `application.yml`:
 | `BCRYPT_STRENGTH` | `12` — BCrypt cost factor (`12`–`31`) for password hashing |
 | `SESSION_PURGE_INTERVAL_MS` | `3600000` (1 h) — how often expired sessions are deleted; housekeeping only (v0.8.1) |
 | `LOGIN_RATE_LIMIT_PER_MINUTE` | `10` — max `POST /api/v1/auth/login` attempts per source IP per minute (v0.6.1, ADR EX05) |
+| `TRUSTED_PROXIES` | *(empty)* — comma-separated trusted reverse-proxy IPs whose `X-Forwarded-For` header is honoured for login rate limiting |
 | `MAX_REQUEST_BODY_BYTES` | `1048576` (1 MiB) — requests with a larger `Content-Length` are rejected with `413` before parsing (v0.6.1, ADR EX06) |
 | `OLLAMA_URL` | `http://localhost:11434` |
 | `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` |

@@ -1,5 +1,6 @@
 package com.mudassirshahzad.eka.api.security;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,8 +10,11 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 /**
  * Simple in-memory, fixed-window request counter guarding {@code POST /api/v1/auth/login}
@@ -35,20 +39,65 @@ public class LoginRateLimiter {
 
     private static final Duration WINDOW = Duration.ofMinutes(1);
 
+    private static final String X_FORWARDED_FOR = "X-Forwarded-For";
+
     private final ConcurrentHashMap<String, Window> windowsByKey = new ConcurrentHashMap<>();
     private final Clock clock;
     private final int maxAttemptsPerWindow;
+    private final Set<String> trustedProxies;
 
     @Autowired
-    public LoginRateLimiter(@Value("${app.login-rate-limit.max-attempts-per-minute:10}") int maxAttemptsPerWindow) {
-        this(Clock.systemUTC(), maxAttemptsPerWindow);
+    public LoginRateLimiter(
+            @Value("${app.login-rate-limit.max-attempts-per-minute:10}") int maxAttemptsPerWindow,
+            @Value("${app.login-rate-limit.trusted-proxies:}") String trustedProxiesConfig) {
+        this(Clock.systemUTC(), maxAttemptsPerWindow, parseTrustedProxies(trustedProxiesConfig));
     }
 
     /** Package-private — lets tests supply a controllable {@link Clock}, mirroring the health
      *  indicators' dual-constructor pattern (P05.4, ADR OB05). */
     LoginRateLimiter(Clock clock, int maxAttemptsPerWindow) {
+        this(clock, maxAttemptsPerWindow, Set.of());
+    }
+
+    LoginRateLimiter(Clock clock, int maxAttemptsPerWindow, Set<String> trustedProxies) {
         this.clock = clock;
         this.maxAttemptsPerWindow = maxAttemptsPerWindow;
+        this.trustedProxies = trustedProxies != null ? Set.copyOf(trustedProxies) : Set.of();
+    }
+
+    /**
+     * Resolves the client IP for rate-limiting. Raw {@code X-Forwarded-For} headers are ignored
+     * unless {@code request.getRemoteAddr()} belongs to {@code trustedProxies}; when trusted,
+     * the right-most non-trusted hop in {@code X-Forwarded-For} is used so a client cannot spoof
+     * earlier entries in the header to bypass rate limits.
+     */
+    public String resolveClientIp(HttpServletRequest request) {
+        String remoteAddr = request.getRemoteAddr();
+        if (remoteAddr == null || !trustedProxies.contains(remoteAddr)) {
+            return remoteAddr != null ? remoteAddr : "unknown";
+        }
+        String forwardedFor = request.getHeader(X_FORWARDED_FOR);
+        if (forwardedFor == null || forwardedFor.isBlank()) {
+            return remoteAddr;
+        }
+        String[] hops = forwardedFor.split(",");
+        for (int i = hops.length - 1; i >= 0; i--) {
+            String candidate = hops[i].trim();
+            if (!candidate.isEmpty() && !trustedProxies.contains(candidate)) {
+                return candidate;
+            }
+        }
+        return remoteAddr;
+    }
+
+    private static Set<String> parseTrustedProxies(String config) {
+        if (config == null || config.isBlank()) {
+            return Set.of();
+        }
+        return Arrays.stream(config.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     public void checkAllowed(String key) {

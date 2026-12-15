@@ -50,7 +50,7 @@ public class AuthController {
 
     @PostMapping("/login")
     public LoginResponse login(HttpServletRequest servletRequest, @Valid @RequestBody LoginRequest request) {
-        loginRateLimiter.checkAllowed(servletRequest.getRemoteAddr());
+        loginRateLimiter.checkAllowed(loginRateLimiter.resolveClientIp(servletRequest));
 
         User user = authenticateUserUseCase.execute(new AuthenticateUserCommand(
                 request.email(), request.password(), TenantId.of(request.tenantId())));

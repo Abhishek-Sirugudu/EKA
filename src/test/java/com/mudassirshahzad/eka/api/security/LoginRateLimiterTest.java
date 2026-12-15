@@ -1,12 +1,15 @@
 package com.mudassirshahzad.eka.api.security;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -67,6 +70,31 @@ class LoginRateLimiterTest {
         clock.advance(Duration.ofMinutes(2));
 
         assertThatCode(() -> limiter.checkAllowed("1.2.3.4")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void resolveClientIp_ignoresXForwardedFor_whenRemoteAddrNotTrusted() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        LoginRateLimiter limiter = new LoginRateLimiter(clock, MAX_ATTEMPTS, Set.of());
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("198.51.100.25");
+        request.addHeader("X-Forwarded-For", "203.0.113.99");
+
+        assertThat(limiter.resolveClientIp(request)).isEqualTo("198.51.100.25");
+    }
+
+    @Test
+    void resolveClientIp_usesRightMostUntrustedHop_whenRemoteAddrIsTrustedProxy() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        LoginRateLimiter limiter = new LoginRateLimiter(clock, MAX_ATTEMPTS, Set.of("10.0.0.1", "10.0.0.2"));
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("10.0.0.1");
+        // Client spoofed 1.1.1.1 on the left; trusted proxy observed real client 203.0.113.50
+        request.addHeader("X-Forwarded-For", "1.1.1.1, 203.0.113.50, 10.0.0.2");
+
+        assertThat(limiter.resolveClientIp(request)).isEqualTo("203.0.113.50");
     }
 
     private static final class MutableClock extends Clock {
