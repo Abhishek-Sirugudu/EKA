@@ -200,10 +200,21 @@ class SessionApplicationServiceTest {
         when(refreshTokenRepository.findById(active.getId())).thenReturn(Optional.of(active));
         when(refreshTokenRepository.findById(revoked.getId())).thenReturn(Optional.of(revoked));
         when(refreshTokenRepository.findById(expired.getId())).thenReturn(Optional.of(expired));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
 
         assertThat(service.isSessionActive(active.getId())).isTrue();
         assertThat(service.isSessionActive(revoked.getId())).isFalse();
         assertThat(service.isSessionActive(expired.getId())).isFalse();
+    }
+
+    @Test
+    void isSessionActive_deactivatedUser_returnsFalse() {
+        RefreshToken active = storedSession("a", now.minus(1, ChronoUnit.HOURS), now.plus(1, ChronoUnit.HOURS));
+        user.deactivate();
+        when(refreshTokenRepository.findById(active.getId())).thenReturn(Optional.of(active));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+
+        assertThat(service.isSessionActive(active.getId())).isFalse();
     }
 
     @Test

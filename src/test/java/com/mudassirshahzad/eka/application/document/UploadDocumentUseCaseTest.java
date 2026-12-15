@@ -20,10 +20,10 @@ import com.mudassirshahzad.eka.domain.document.SupportedFormat;
 import com.mudassirshahzad.eka.domain.shared.DomainEvent;
 import com.mudassirshahzad.eka.domain.shared.TenantId;
 import com.mudassirshahzad.eka.domain.user.UserId;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -55,7 +55,14 @@ class UploadDocumentUseCaseTest {
     @Mock private ChunkApplicationService    chunkApplicationService;
     @Mock private DocumentIndexingService    documentIndexingService;
     @Mock private DomainEventPublisher       eventPublisher;
-    @InjectMocks private UploadDocumentUseCase useCase;
+    private UploadDocumentUseCase useCase;
+
+    @BeforeEach
+    void setUp() {
+        useCase = new UploadDocumentUseCase(
+                documentService, fileStorage, documentParser, chunkingService,
+                embeddingService, chunkApplicationService, documentIndexingService, eventPublisher);
+    }
 
     private final TenantId         tenantId = TenantId.generate();
     private final UserId           ownerId  = UserId.generate();

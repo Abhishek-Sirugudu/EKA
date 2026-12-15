@@ -18,6 +18,7 @@ import com.mudassirshahzad.eka.domain.user.UserId;
 import com.mudassirshahzad.eka.domain.user.UserRole;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -69,6 +70,18 @@ public class AdminController {
             DeactivateUserUseCase deactivateUserUseCase,
             UserApplicationService userApplicationService,
             PasswordEncoder passwordEncoder,
+            ObjectProvider<AuditService> auditServiceProvider) {
+        this(registerUserUseCase, getUserUseCase, deactivateUserUseCase,
+                userApplicationService, passwordEncoder,
+                auditServiceProvider != null ? auditServiceProvider.getIfAvailable() : null);
+    }
+
+    public AdminController(
+            RegisterUserUseCase registerUserUseCase,
+            GetUserUseCase getUserUseCase,
+            DeactivateUserUseCase deactivateUserUseCase,
+            UserApplicationService userApplicationService,
+            PasswordEncoder passwordEncoder,
             AuditService auditService) {
         this.registerUserUseCase    = registerUserUseCase;
         this.getUserUseCase         = getUserUseCase;
@@ -85,7 +98,7 @@ public class AdminController {
             UserApplicationService userApplicationService,
             PasswordEncoder passwordEncoder) {
         this(registerUserUseCase, getUserUseCase, deactivateUserUseCase,
-                userApplicationService, passwordEncoder, null);
+                userApplicationService, passwordEncoder, (AuditService) null);
     }
 
     /**

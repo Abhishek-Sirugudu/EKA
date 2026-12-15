@@ -536,6 +536,17 @@ class RagEndToEndIT {
         return chunkJpaRepository.save(chunk);
     }
 
+    private ChunkEntity persistChunk(DocumentEntity document, TenantEntity tenant, String content) {
+        ChunkEntity chunk = ChunkEntity.builder()
+                .document(document).tenant(tenant)
+                .sequenceNumber(0)
+                .content(content)
+                .chunkingStrategy("SENTENCE_WINDOW")
+                .build();
+        chunk.setId(UUID.randomUUID());
+        return chunkJpaRepository.save(chunk);
+    }
+
     @Test
     void logout_killsAnAccessTokenBeforeItExpires_realDatabaseProof() throws Exception {
         // The headline Phase 7 guarantee: "a compromised access token can be revoked without
@@ -761,7 +772,7 @@ class RagEndToEndIT {
 
         List<AuditLog> logs = auditLogRepository
                 .findByTenantId(TenantId.of(tenant.getId()), PageRequest.of(0, 50))
-                .items();
+                .content();
 
         assertThat(logs).extracting(AuditLog::action)
                 .contains("TENANT_BOOTSTRAPPED", "LOGIN_FAILURE", "LOGIN_SUCCESS", "USER_CREATED", "USER_DEACTIVATED");
@@ -809,7 +820,7 @@ class RagEndToEndIT {
         UserEntity   user2   = persistUser(tenant2);
 
         DocumentEntity doc2 = persistDocument(tenant2, user2, "PUBLIC");
-        persistChunk(doc2, tenant2, "secret-quantum-token-999 only in tenant two");
+        persistChunk(doc2, tenant2, "quantumuniquetenanttwo only in tenant two");
 
         String token1 = tokenFor(user1.getId(), tenant1.getId(), Set.of(UserRole.ADMIN));
         String token2 = tokenFor(user2.getId(), tenant2.getId(), Set.of(UserRole.ADMIN));
@@ -845,9 +856,9 @@ class RagEndToEndIT {
 
         // Tenant 1 BM25 search cannot retrieve Tenant 2's chunks; Tenant 2 can
         RetrievalResult t1Search = bm25RetrievalPort.retrieve(
-                "secret-quantum-token-999", TenantId.of(tenant1.getId()), MetadataFilter.NONE, RetrievalOptions.DEFAULT);
+                "quantumuniquetenanttwo", TenantId.of(tenant1.getId()), MetadataFilter.NONE, RetrievalOptions.DEFAULT);
         RetrievalResult t2Search = bm25RetrievalPort.retrieve(
-                "secret-quantum-token-999", TenantId.of(tenant2.getId()), MetadataFilter.NONE, RetrievalOptions.DEFAULT);
+                "quantumuniquetenanttwo", TenantId.of(tenant2.getId()), MetadataFilter.NONE, RetrievalOptions.DEFAULT);
 
         assertThat(t1Search.items()).isEmpty();
         assertThat(t2Search.items()).hasSize(1);

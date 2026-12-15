@@ -21,6 +21,7 @@ import com.mudassirshahzad.eka.domain.shared.PageRequest;
 import com.mudassirshahzad.eka.domain.shared.PageResult;
 import com.mudassirshahzad.eka.domain.user.UserRole;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -73,6 +74,16 @@ public class DocumentController {
             GetDocumentUseCase getDocumentUseCase,
             ListDocumentsUseCase listDocumentsUseCase,
             DeleteDocumentUseCase deleteDocumentUseCase,
+            ObjectProvider<AuditService> auditServiceProvider) {
+        this(uploadDocumentUseCase, getDocumentUseCase, listDocumentsUseCase, deleteDocumentUseCase,
+                auditServiceProvider != null ? auditServiceProvider.getIfAvailable() : null);
+    }
+
+    public DocumentController(
+            UploadDocumentUseCase uploadDocumentUseCase,
+            GetDocumentUseCase getDocumentUseCase,
+            ListDocumentsUseCase listDocumentsUseCase,
+            DeleteDocumentUseCase deleteDocumentUseCase,
             AuditService auditService) {
         this.uploadDocumentUseCase = uploadDocumentUseCase;
         this.getDocumentUseCase    = getDocumentUseCase;
@@ -86,7 +97,7 @@ public class DocumentController {
             GetDocumentUseCase getDocumentUseCase,
             ListDocumentsUseCase listDocumentsUseCase,
             DeleteDocumentUseCase deleteDocumentUseCase) {
-        this(uploadDocumentUseCase, getDocumentUseCase, listDocumentsUseCase, deleteDocumentUseCase, null);
+        this(uploadDocumentUseCase, getDocumentUseCase, listDocumentsUseCase, deleteDocumentUseCase, (AuditService) null);
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
