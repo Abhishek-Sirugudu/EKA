@@ -8,6 +8,7 @@ import com.mudassirshahzad.eka.domain.generation.model.LlmResponse;
 import com.mudassirshahzad.eka.domain.generation.model.PromptRequest;
 import com.mudassirshahzad.eka.domain.generation.port.LlmPort;
 import com.mudassirshahzad.eka.infrastructure.llm.exception.LlmProviderUnavailableException;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -17,6 +18,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
@@ -65,25 +68,41 @@ public class OllamaLlmAdapter implements LlmPort {
     private static final Pattern THINK_BLOCK_PATTERN =
             Pattern.compile("(?is)<think>.*?(?:</think>|$)");
 
-    private final ChatModel chatModel;
-    private final String    defaultModelName;
-    private final long      overallTimeoutMs;
+    private final ChatModel     chatModel;
+    private final String        defaultModelName;
+    private final long          overallTimeoutMs;
+    private final MeterRegistry meterRegistry;
 
     public OllamaLlmAdapter(ChatModel chatModel, String defaultModelName) {
-        this(chatModel, defaultModelName, DEFAULT_OVERALL_TIMEOUT);
+        this(chatModel, defaultModelName, DEFAULT_OVERALL_TIMEOUT, null);
+    }
+
+    public OllamaLlmAdapter(ChatModel chatModel, String defaultModelName, long overallTimeoutMs) {
+        this(chatModel, defaultModelName, overallTimeoutMs, null);
     }
 
     @Autowired
     public OllamaLlmAdapter(
             ChatModel chatModel,
             @Value("${spring.ai.ollama.chat.model:qwen3}") String defaultModelName,
-            @Value("${app.ollama.overall-timeout-ms:120000}") long overallTimeoutMs) {
+            @Value("${app.ollama.overall-timeout-ms:120000}") long overallTimeoutMs,
+            ObjectProvider<MeterRegistry> meterRegistryProvider) {
+        this(chatModel, defaultModelName, overallTimeoutMs,
+                meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null);
+    }
+
+    OllamaLlmAdapter(
+            ChatModel chatModel,
+            String defaultModelName,
+            long overallTimeoutMs,
+            MeterRegistry meterRegistry) {
         this.chatModel        = Objects.requireNonNull(chatModel,        "chatModel must not be null");
         this.defaultModelName = Objects.requireNonNull(defaultModelName, "defaultModelName must not be null");
         if (overallTimeoutMs <= 0) {
             throw new IllegalArgumentException("overallTimeoutMs must be > 0 but was " + overallTimeoutMs);
         }
         this.overallTimeoutMs = overallTimeoutMs;
+        this.meterRegistry    = meterRegistry;
     }
 
     @Override
@@ -99,14 +118,26 @@ public class OllamaLlmAdapter implements LlmPort {
             long         latency  = elapsedMs(startNano);
 
             LlmResponse result = toResponse(response, activeModel, latency);
+            if (meterRegistry != null) {
+                meterRegistry.timer("eka.llm.latency", "model", activeModel, "status", "success")
+                        .record(System.nanoTime() - startNano, TimeUnit.NANOSECONDS);
+            }
             log.debug("LLM generation completed: model={} finishReason={} promptTokens={} completionTokens={} latencyMs={}",
                     result.modelName(), result.finishReason(),
                     result.promptTokens(), result.completionTokens(), result.latencyMs());
             return result;
 
         } catch (LlmProviderUnavailableException ex) {
+            if (meterRegistry != null) {
+                meterRegistry.counter("eka.llm.failures", "model", activeModel).increment();
+            }
             throw ex;
         } catch (Exception ex) {
+            if (meterRegistry != null) {
+                meterRegistry.counter("eka.llm.failures", "model", activeModel).increment();
+                meterRegistry.timer("eka.llm.latency", "model", activeModel, "status", "failed")
+                        .record(System.nanoTime() - startNano, TimeUnit.NANOSECONDS);
+            }
             log.error("LLM generation failed: model={} latencyMs={} reason={}",
                     activeModel, elapsedMs(startNano), ex.getMessage());
             throw new LlmProviderUnavailableException("LLM generation failed: " + ex.getMessage(), ex);

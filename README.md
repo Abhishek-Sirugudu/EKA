@@ -454,6 +454,8 @@ Override via environment variables or `application.yml`:
 | `HYDE_ENABLED` | `false` — retrieve using a hypothetical answer rather than the raw question (v0.8.3) |
 | `DOCUMENT_STORAGE_ROOT` | `/data/documents` |
 | `SERVER_PORT` | `8080` |
+| `SHUTDOWN_TIMEOUT` | `30s` — graceful shutdown phase timeout for draining in-flight requests |
+| `HIKARI_MAX_POOL_SIZE` / `HIKARI_MIN_IDLE` | `20` / `5` — HikariCP PostgreSQL connection pool sizing |
 | `MANAGEMENT_PORT` | same as `SERVER_PORT` — set to a different value to isolate actuator endpoints onto a separate port, outside the JWT-based `SecurityFilterChain` (v0.6.0) |
 | `app.ollama.connect-timeout-ms` / `app.ollama.read-timeout-ms` / `app.ollama.overall-timeout-ms` | `5000` / `60000` / `120000` — Ollama HTTP connect/read timeouts and overall retry wall-clock cap (standard Spring relaxed binding, e.g. `APP_OLLAMA_OVERALL_TIMEOUT_MS`) |
 

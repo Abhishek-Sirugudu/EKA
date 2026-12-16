@@ -11,8 +11,10 @@ import com.mudassirshahzad.eka.domain.document.DocumentRepository;
 import com.mudassirshahzad.eka.domain.document.FileStorage;
 import com.mudassirshahzad.eka.domain.document.ParsedDocument;
 import com.mudassirshahzad.eka.domain.document.SupportedFormat;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Executes the heavy document-ingestion pipeline (parse → store → chunk → embed → index)
@@ -29,7 +32,6 @@ import java.util.concurrent.CompletableFuture;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class DocumentIngestionWorker {
 
     private final DocumentRepository         documentRepository;
@@ -41,6 +43,62 @@ public class DocumentIngestionWorker {
     private final ChunkApplicationService    chunkApplicationService;
     private final DocumentIndexingService    documentIndexingService;
     private final DomainEventPublisher       eventPublisher;
+    private final MeterRegistry              meterRegistry;
+
+    @Autowired
+    public DocumentIngestionWorker(
+            DocumentRepository documentRepository,
+            DocumentApplicationService documentService,
+            FileStorage fileStorage,
+            DocumentParser documentParser,
+            ChunkingService chunkingService,
+            EmbeddingService embeddingService,
+            ChunkApplicationService chunkApplicationService,
+            DocumentIndexingService documentIndexingService,
+            DomainEventPublisher eventPublisher,
+            ObjectProvider<MeterRegistry> meterRegistryProvider) {
+        this(documentRepository, documentService, fileStorage, documentParser, chunkingService,
+                embeddingService, chunkApplicationService, documentIndexingService, eventPublisher,
+                meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null);
+    }
+
+    public DocumentIngestionWorker(
+            DocumentRepository documentRepository,
+            DocumentApplicationService documentService,
+            FileStorage fileStorage,
+            DocumentParser documentParser,
+            ChunkingService chunkingService,
+            EmbeddingService embeddingService,
+            ChunkApplicationService chunkApplicationService,
+            DocumentIndexingService documentIndexingService,
+            DomainEventPublisher eventPublisher) {
+        this(documentRepository, documentService, fileStorage, documentParser, chunkingService,
+                embeddingService, chunkApplicationService, documentIndexingService, eventPublisher,
+                (MeterRegistry) null);
+    }
+
+    public DocumentIngestionWorker(
+            DocumentRepository documentRepository,
+            DocumentApplicationService documentService,
+            FileStorage fileStorage,
+            DocumentParser documentParser,
+            ChunkingService chunkingService,
+            EmbeddingService embeddingService,
+            ChunkApplicationService chunkApplicationService,
+            DocumentIndexingService documentIndexingService,
+            DomainEventPublisher eventPublisher,
+            MeterRegistry meterRegistry) {
+        this.documentRepository      = documentRepository;
+        this.documentService         = documentService;
+        this.fileStorage             = fileStorage;
+        this.documentParser          = documentParser;
+        this.chunkingService         = chunkingService;
+        this.embeddingService        = embeddingService;
+        this.chunkApplicationService = chunkApplicationService;
+        this.documentIndexingService = documentIndexingService;
+        this.eventPublisher          = eventPublisher;
+        this.meterRegistry           = meterRegistry;
+    }
 
     @Async("ingestionExecutor")
     public CompletableFuture<Void> ingestAsync(DocumentId documentId, byte[] content, SupportedFormat format) {
@@ -51,6 +109,7 @@ public class DocumentIngestionWorker {
     }
 
     public Document ingest(Document document, byte[] content, SupportedFormat format) {
+        long startNano = System.nanoTime();
         try {
             document.startParsing();
             document = documentService.updateDocument(document);
@@ -92,10 +151,19 @@ public class DocumentIngestionWorker {
             log.info("Document fully ingested: id={} filename={} chunks={} status={}",
                     document.getId(), document.getFilename(),
                     indexedChunks.size(), document.getStatus());
+            if (meterRegistry != null) {
+                meterRegistry.timer("eka.ingestion.duration", "status", "success")
+                        .record(System.nanoTime() - startNano, TimeUnit.NANOSECONDS);
+            }
             return document;
         } catch (RuntimeException ex) {
             log.error("Document ingestion failed: id={} filename={} lastStatus={}",
                     document.getId(), document.getFilename(), document.getStatus(), ex);
+            if (meterRegistry != null) {
+                meterRegistry.counter("eka.ingestion.failures").increment();
+                meterRegistry.timer("eka.ingestion.duration", "status", "failed")
+                        .record(System.nanoTime() - startNano, TimeUnit.NANOSECONDS);
+            }
             document.markFailed(ex.getMessage());
             documentService.updateDocument(document);
             return document;
