@@ -84,6 +84,7 @@ jobs:
           java-version: '21'
 
       - name: Submit Gradle dependency graph
+        continue-on-error: true
         uses: gradle/actions/dependency-submission@v6
         with:
           gradle-version: '8.13'
