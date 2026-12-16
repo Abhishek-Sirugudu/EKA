@@ -3,6 +3,7 @@ package com.mudassirshahzad.eka.infrastructure.persistence.postgres.adapter;
 import com.mudassirshahzad.eka.domain.conversation.Conversation;
 import com.mudassirshahzad.eka.domain.conversation.ConversationId;
 import com.mudassirshahzad.eka.domain.conversation.ConversationRepository;
+import com.mudassirshahzad.eka.domain.conversation.ConversationSummary;
 import com.mudassirshahzad.eka.domain.conversation.Message;
 import com.mudassirshahzad.eka.domain.shared.PageRequest;
 import com.mudassirshahzad.eka.domain.shared.PageResult;
@@ -14,6 +15,7 @@ import com.mudassirshahzad.eka.infrastructure.persistence.postgres.entity.Tenant
 import com.mudassirshahzad.eka.infrastructure.persistence.postgres.entity.UserEntity;
 import com.mudassirshahzad.eka.infrastructure.persistence.postgres.mapper.ConversationPersistenceMapper;
 import com.mudassirshahzad.eka.infrastructure.persistence.postgres.repository.ConversationJpaRepository;
+import com.mudassirshahzad.eka.infrastructure.persistence.postgres.repository.ConversationSummaryRow;
 import com.mudassirshahzad.eka.infrastructure.persistence.postgres.repository.MessageJpaRepository;
 import com.mudassirshahzad.eka.infrastructure.persistence.postgres.repository.TenantJpaRepository;
 import com.mudassirshahzad.eka.infrastructure.persistence.postgres.repository.UserJpaRepository;
@@ -23,6 +25,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -47,7 +51,9 @@ public class ConversationRepositoryAdapter implements ConversationRepository {
             entity.setTitle(domain.getTitle());
             entity.setDeletedAt(domain.getDeletedAt());
 
-            persistNewMessages(domain, entity);
+            ConversationEntity savedEntity = conversationJpaRepository.save(entity);
+            persistNewMessages(domain, savedEntity);
+            return domain;
         } else {
             UserEntity   user   = userJpaRepository.getReferenceById(domain.getUserId().value());
             TenantEntity tenant = tenantJpaRepository.getReferenceById(domain.getTenantId().value());
@@ -57,9 +63,8 @@ public class ConversationRepositoryAdapter implements ConversationRepository {
                 MessageEntity me = mapper.messageToEntity(m, entity);
                 entity.getMessages().add(me);
             });
+            return mapper.toDomain(conversationJpaRepository.save(entity));
         }
-
-        return mapper.toDomain(conversationJpaRepository.save(entity));
     }
 
     @Override
@@ -94,17 +99,56 @@ public class ConversationRepositoryAdapter implements ConversationRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public PageResult<ConversationSummary> findSummariesByUserIdAndTenantId(
+            UserId userId, TenantId tenantId, PageRequest pageRequest) {
+        UserEntity   user   = userJpaRepository.getReferenceById(userId.value());
+        TenantEntity tenant = tenantJpaRepository.getReferenceById(tenantId.value());
+        Page<ConversationSummaryRow> page = conversationJpaRepository.findSummariesByUserAndTenant(
+                user, tenant,
+                org.springframework.data.domain.PageRequest.of(pageRequest.pageNumber(), pageRequest.pageSize())
+        );
+        List<ConversationSummary> summaries = page.getContent().stream()
+                .map(r -> new ConversationSummary(
+                        ConversationId.of(r.id()), r.title(), r.createdAt(), r.updatedAt(), r.messageCount()))
+                .toList();
+        return PageResult.of(summaries, pageRequest.pageNumber(), pageRequest.pageSize(), page.getTotalElements());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Message> findRecentMessages(ConversationId conversationId, TenantId tenantId, int maxMessages) {
+        if (maxMessages <= 0) {
+            return List.of();
+        }
+        Optional<ConversationEntity> conv = conversationJpaRepository.findById(conversationId.value());
+        if (conv.isEmpty() || !conv.get().getTenant().getId().equals(tenantId.value())) {
+            return List.of();
+        }
+        List<MessageEntity> desc = messageJpaRepository.findRecentByConversationId(conversationId.value(), maxMessages);
+        List<Message> chronological = new ArrayList<>(desc.size());
+        for (int i = desc.size() - 1; i >= 0; i--) {
+            chronological.add(mapper.messageToDomain(desc.get(i)));
+        }
+        return Collections.unmodifiableList(chronological);
+    }
+
+    @Override
     @Transactional
     public void softDelete(ConversationId id) {
         conversationJpaRepository.softDeleteById(id.value(), Instant.now());
     }
 
     private void persistNewMessages(Conversation domain, ConversationEntity entity) {
-        int persisted = entity.getMessages().size();
+        long persisted = messageJpaRepository.countByConversationId(entity.getId());
         List<Message> domainMessages = domain.getMessages();
-        for (int i = persisted; i < domainMessages.size(); i++) {
-            MessageEntity me = mapper.messageToEntity(domainMessages.get(i), entity);
-            entity.getMessages().add(me);
+        if (persisted >= domainMessages.size()) {
+            return;
         }
+        List<MessageEntity> toSave = new ArrayList<>();
+        for (int i = (int) persisted; i < domainMessages.size(); i++) {
+            toSave.add(mapper.messageToEntity(domainMessages.get(i), entity));
+        }
+        messageJpaRepository.saveAll(toSave);
     }
 }

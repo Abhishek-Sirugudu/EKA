@@ -27,4 +27,7 @@ public interface MessageJpaRepository extends JpaRepository<MessageEntity, UUID>
             """)
     List<MessageEntity> findRecentByConversationId(@Param("conversationId") UUID conversationId,
                                                     @Param("limit") int limit);
+
+    @Query("SELECT COUNT(m) FROM MessageEntity m WHERE m.conversation.id = :conversationId")
+    long countByConversationId(@Param("conversationId") UUID conversationId);
 }

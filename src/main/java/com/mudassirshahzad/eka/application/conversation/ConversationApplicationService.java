@@ -8,6 +8,7 @@ import com.mudassirshahzad.eka.application.shared.ResourceNotFoundException;
 import com.mudassirshahzad.eka.domain.conversation.Conversation;
 import com.mudassirshahzad.eka.domain.conversation.ConversationId;
 import com.mudassirshahzad.eka.domain.conversation.ConversationRepository;
+import com.mudassirshahzad.eka.domain.conversation.ConversationSummary;
 import com.mudassirshahzad.eka.domain.conversation.Message;
 import com.mudassirshahzad.eka.domain.conversation.MessageRole;
 import com.mudassirshahzad.eka.domain.shared.PageRequest;
@@ -51,6 +52,12 @@ public class ConversationApplicationService {
     public PageResult<Conversation> listConversations(UserId userId, TenantId tenantId,
                                                        PageRequest pageRequest) {
         return conversationRepository.findByUserIdAndTenantId(userId, tenantId, pageRequest);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ConversationSummary> listConversationSummaries(UserId userId, TenantId tenantId,
+                                                                     PageRequest pageRequest) {
+        return conversationRepository.findSummariesByUserIdAndTenantId(userId, tenantId, pageRequest);
     }
 
     public Conversation addUserMessage(AddUserMessageCommand cmd) {

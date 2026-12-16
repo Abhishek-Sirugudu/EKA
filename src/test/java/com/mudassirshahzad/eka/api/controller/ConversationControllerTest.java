@@ -24,6 +24,7 @@ import com.mudassirshahzad.eka.domain.chunk.ChunkId;
 import com.mudassirshahzad.eka.domain.conversation.Citation;
 import com.mudassirshahzad.eka.domain.conversation.Conversation;
 import com.mudassirshahzad.eka.domain.conversation.ConversationId;
+import com.mudassirshahzad.eka.domain.conversation.ConversationSummary;
 import com.mudassirshahzad.eka.domain.conversation.Message;
 import com.mudassirshahzad.eka.domain.generation.model.GeneratedResponse;
 import com.mudassirshahzad.eka.domain.shared.PageRequest;
@@ -266,14 +267,17 @@ class ConversationControllerTest {
 
     @Test
     void listConversations_returnsPageOfOwnConversations() throws Exception {
-        Conversation conversation = Conversation.create(UserId.of(userId), TenantId.of(tenantId), "My chat");
-        PageResult<Conversation> page = PageResult.of(List.of(conversation), 0, 20, 1);
-        when(conversationApplicationService.listConversations(any(), any(), any())).thenReturn(page);
+        ConversationSummary summary = new ConversationSummary(
+                ConversationId.generate(), "My chat",
+                java.time.Instant.now(), java.time.Instant.now(), 3L);
+        PageResult<ConversationSummary> page = PageResult.of(List.of(summary), 0, 20, 1);
+        when(conversationApplicationService.listConversationSummaries(any(), any(), any())).thenReturn(page);
 
         mockMvc.perform(get("/api/v1/conversations")
                         .with(authenticated()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].title").value("My chat"))
+                .andExpect(jsonPath("$.content[0].messageCount").value(3))
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.hasNext").value(false));
     }
@@ -286,8 +290,8 @@ class ConversationControllerTest {
 
     @Test
     void listConversations_viewerRole_isPermitted() throws Exception {
-        PageResult<Conversation> page = PageResult.of(List.of(), 0, 20, 0);
-        when(conversationApplicationService.listConversations(any(), any(), any())).thenReturn(page);
+        PageResult<ConversationSummary> page = PageResult.of(List.of(), 0, 20, 0);
+        when(conversationApplicationService.listConversationSummaries(any(), any(), any())).thenReturn(page);
 
         mockMvc.perform(get("/api/v1/conversations")
                         .with(authenticatedAs("ROLE_VIEWER")))

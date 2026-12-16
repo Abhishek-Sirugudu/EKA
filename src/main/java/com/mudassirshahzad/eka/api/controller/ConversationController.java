@@ -2,6 +2,7 @@ package com.mudassirshahzad.eka.api.controller;
 
 import com.mudassirshahzad.eka.api.dto.ConversationDetailResponse;
 import com.mudassirshahzad.eka.api.dto.ConversationResponse;
+import com.mudassirshahzad.eka.api.dto.ConversationSummaryResponse;
 import com.mudassirshahzad.eka.api.dto.CreateConversationRequest;
 import com.mudassirshahzad.eka.api.dto.GeneratedAnswerResponse;
 import com.mudassirshahzad.eka.api.dto.PageResponse;
@@ -17,6 +18,7 @@ import com.mudassirshahzad.eka.application.orchestration.RagTurnResult;
 import com.mudassirshahzad.eka.application.orchestration.SendMessageCommand;
 import com.mudassirshahzad.eka.domain.conversation.Conversation;
 import com.mudassirshahzad.eka.domain.conversation.ConversationId;
+import com.mudassirshahzad.eka.domain.conversation.ConversationSummary;
 import com.mudassirshahzad.eka.domain.shared.PageRequest;
 import com.mudassirshahzad.eka.domain.shared.PageResult;
 import com.mudassirshahzad.eka.domain.user.UserRole;
@@ -88,16 +90,16 @@ public class ConversationController {
     }
 
     @GetMapping
-    public PageResponse<ConversationResponse> listConversations(
+    public PageResponse<ConversationSummaryResponse> listConversations(
             Authentication authentication,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
         JwtAuthenticationToken principal = (JwtAuthenticationToken) authentication;
-        PageResult<Conversation> result = conversationApplicationService.listConversations(
+        PageResult<ConversationSummary> result = conversationApplicationService.listConversationSummaries(
                 principal.userId(), principal.tenantId(), PageRequest.of(page, size));
 
-        return PageResponse.from(result, ConversationResponse::from);
+        return PageResponse.from(result, ConversationSummaryResponse::from);
     }
 
     @GetMapping("/{conversationId}")

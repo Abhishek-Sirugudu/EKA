@@ -1,6 +1,5 @@
 package com.mudassirshahzad.eka.infrastructure.conversation;
 
-import com.mudassirshahzad.eka.domain.conversation.Conversation;
 import com.mudassirshahzad.eka.domain.conversation.ConversationId;
 import com.mudassirshahzad.eka.domain.conversation.ConversationRepository;
 import com.mudassirshahzad.eka.domain.conversation.Message;
@@ -61,26 +60,7 @@ public class PersistentConversationHistoryAdapter implements ConversationHistory
             return List.of();
         }
 
-        return conversationRepository.findById(conversationId)
-                .filter(conversation -> belongsToTenant(conversation, conversationId, tenantId))
-                .map(conversation -> logAndWindow(conversation, conversationId, maxMessages))
-                .orElseGet(() -> {
-                    log.debug("Conversation history requested for unknown conversation: conversationId={}",
-                            conversationId);
-                    return List.of();
-                });
-    }
-
-    private boolean belongsToTenant(Conversation conversation, ConversationId conversationId, TenantId tenantId) {
-        boolean matches = conversation.getTenantId().equals(tenantId);
-        if (!matches) {
-            log.warn("Conversation history requested with mismatched tenant: conversationId={}", conversationId);
-        }
-        return matches;
-    }
-
-    private List<Message> logAndWindow(Conversation conversation, ConversationId conversationId, int maxMessages) {
-        List<Message> window = conversation.recentMessages(maxMessages);
+        List<Message> window = conversationRepository.findRecentMessages(conversationId, tenantId, maxMessages);
         log.debug("Conversation history fetched: conversationId={} requested={} returned={}",
                 conversationId, maxMessages, window.size());
         return window;
