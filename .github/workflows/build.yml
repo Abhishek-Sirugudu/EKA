@@ -32,19 +32,16 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Gradle 8.12
+      - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.12'
+          gradle-version: '8.13'
 
-      # No committed Gradle wrapper in this repo (matches local dev convention,
-      # see .claude/PROJECT_STATE.md "Build Tool") — setup-gradle above provisions
-      # the exact Gradle version used locally instead.
       # The `test` Spring profile (application.yml) sets its own literal DB/JWT
       # values, overriding the base profile's required-env-var placeholders —
       # no secrets need to be injected into this workflow.
-      - name: gradle clean build
-        run: gradle clean build
+      - name: gradle clean build and JaCoCo verification
+        run: gradle clean build jacocoTestReport jacocoTestCoverageVerification
 
       - name: Upload test reports
         if: always()
@@ -52,6 +49,14 @@ jobs:
         with:
           name: test-reports
           path: build/reports/tests/test
+          retention-days: 14
+
+      - name: Upload JaCoCo coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jacoco-report
+          path: build/reports/jacoco/test
           retention-days: 14
 
   # Phase 7 / WP-1 (ADR CG01) — software composition analysis.
@@ -81,7 +86,7 @@ jobs:
       - name: Submit Gradle dependency graph
         uses: gradle/actions/dependency-submission@v6
         with:
-          gradle-version: '8.12'
+          gradle-version: '8.13'
 
   # Phase 7 / WP-1 (ADR CG01) — the actual CI gate: fails a pull request that would
   # introduce a dependency with a known high-or-worse advisory, before it reaches `main`.
@@ -164,7 +169,7 @@ jobs:
       - name: Set up Gradle 8.12
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.12'
+          gradle-version: '8.13'
 
       - name: Publish the library to the local Maven repository
         run: gradle publishToMavenLocal -x test
@@ -203,7 +208,7 @@ jobs:
       - name: Set up Gradle 8.12
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.12'
+          gradle-version: '8.13'
 
       - name: Publish library
         env:

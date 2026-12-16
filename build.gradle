@@ -302,7 +302,7 @@ publishing {
         // never `build`.
         maven {
             name = 'GitHubPackages'
-            url  = 'https://maven.pkg.github.com/mudassirshahzad/project-eka'
+            url  = 'https://maven.pkg.github.com/Abhishek-Sirugudu/EKA'
             credentials {
                 username = System.getenv('GITHUB_ACTOR')
                 password = System.getenv('GITHUB_TOKEN')
