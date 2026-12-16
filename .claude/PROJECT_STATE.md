@@ -2,6 +2,21 @@
 
 Current Version
 
+v0.8.5 + Hardening & Quality Gates — **Repository:** `Abhishek-Sirugudu/EKA` (`main`).
+
+**Current verified baseline (unit & ArchUnit suite):**
+- **833 unit tests passing, 0 failures** across **90 `*Test` classes** (plus **4 `*IT` Testcontainers suites** requiring Docker).
+- **11 ArchUnit rules** enforcing Hexagonal Architecture boundaries.
+- **JaCoCo coverage gate**: `>= 68%` line coverage enforced in `build.gradle` and CI (`71.16%` line coverage on `*Test`).
+- **Schema migrations**: 22 Flyway migrations (`V001`–`V022`).
+- **Recent hardening delivered**:
+  - Correctness: single current user turn in prompt, full stack-trace logging, dead config cleanup, `<think>` stripping, hardened reranker parsing, bounded non-compounding retries.
+  - Security: immediate token/session revocation on user deactivation, persisted security audit logging, BCrypt `>= 12` & password policy, normalized unique emails (`V020`), trusted-proxy login rate limiting, Tika MIME sniffing & ID-based upload storage, cross-tenant isolation tests.
+  - Ingestion & Deletion: async `@Async` ingestion (`202 Accepted`, `PENDING → PROCESSING → INDEXED | FAILED`), PostgreSQL advisory-locked reconciliation with grace period and retry cap (`V021`), `INDEXED`-only search filtering, recoverable `DELETING` cleanup.
+  - Retrieval & Generation: `ts_rank` full-text search with GIN index, pre-top-K tenant/classification filtering, configurable RRF (`app.retrieval.rrf-k`), context token-budget enforcement, citation marker validation, input/output guardrails.
+  - Concurrency & Ops: bounded recent-message loading, paginated conversation summaries (`V022`), HikariCP & graceful shutdown config, Micrometer metrics (`eka.llm.*`, `eka.ingestion.*`), multi-stage non-root `Dockerfile` and `docker-compose.yml` healthchecks, Tika `4.3.0` and `springdoc` `2.10.2`.
+
+**Previous historical record (v0.8.5):**
 v0.8.5 (Complete) — **Security Remediation & Platform Enablement** (ADR DEP01–DEP03, PL01–PL06, SEC01) — a track running alongside the frozen roadmap, not a Phase 7 work package. The preceding release, v0.8.4, was **Phase 7 / WP-5 — Indirect Prompt-Injection Review** (ADR PI01–PI04). **⚠️ Phase 7 itself is NOT complete** — all five work packages shipped and the GitHub milestone stays open (ADR GOV09), but **one** exit criterion remains open. Branch protection **is now applied** on `main` (2026-09-26, ADR GOV10 — verified live; was 404 at the v0.8.4 gate, ADR GOV08), closing the first of GOV09's two rows. The retrieval-quality success criterion is still not met (ADR RQ07), and GOV09 requires both before Phase 7 closes. WP-4 (Retrieval Quality, ADR RQ01–RQ07) shipped at v0.8.3. **Phase 7's retrieval-quality success criterion remains OPEN** (ADR RQ07) — mechanism delivered, no measured improvement and no real evaluation set. WP-3 (Operational Resilience, ADR OR01–OR04) shipped at v0.8.2. WP-2 (Session Security, ADR RT01–RT05) shipped at v0.8.1. WP-1 (CI/CD & Release Governance Hardening, ADR GOV07/GOV08, CG01/CG02) shipped at v0.8.0. Phase 7 is planned (its own session, as required) and underway; its frozen scope (ADR GOV03) is unchanged, grouped into five work packages each shipping a point release (v0.8.0–v0.8.4). **Phase 6 remains complete** at v0.7.1 (P06.1 + P06.2; P06.3–P06.5 still deliberately not opened, ADR GOV05 unchanged); v0.7.2 remains a maintenance release (ADR GOV06).
 
 **Namespace:** Root package is `com.mudassirshahzad.eka` (renamed from `com.mudassir.eka` in R01 — pure namespace refactor, no behavioral or architectural change).
