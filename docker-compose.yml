@@ -69,6 +69,34 @@ services:
       retries: 3
     restart: unless-stopped
 
+  # ── Application ─────────────────────────────────────────────────────────────
+  app:
+    build: .
+    container_name: eka-app
+    ports:
+      - "${APP_HOST_PORT:8081}:8080"
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/project_eka
+      DB_USERNAME: ka_user
+      DB_PASSWORD: ${DB_PASSWORD:-ka_pass}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-secret-key-do-not-use-in-production-environments-0123456789}
+      OLLAMA_URL: http://ollama:11434
+      WEAVIATE_HOST: weaviate:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      weaviate:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/actuator/health/readiness"]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   weaviate_data:

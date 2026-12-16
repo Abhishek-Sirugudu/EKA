@@ -6,7 +6,7 @@
 # build, no orchestration changes, no docker-compose wiring (out of this milestone's scope).
 
 # ---- Build stage --------------------------------------------------------------------------
-FROM gradle:8.12-jdk21 AS build
+FROM gradle:8.12.1-jdk21-jammy AS build
 WORKDIR /workspace
 
 COPY build.gradle settings.gradle ./
@@ -27,18 +27,20 @@ RUN gradle clean bootJar --no-daemon -x test \
  && cp build/libs/*-boot.jar /workspace/app.jar
 
 # ---- Runtime stage -------------------------------------------------------------------------
-FROM eclipse-temurin:21-jre-jammy
+FROM eclipse-temurin:21.0.5_11-jre-jammy
 WORKDIR /app
 
-RUN groupadd --system app && useradd --system --gid app app
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system app && useradd --system --gid app app
 COPY --from=build /workspace/app.jar app.jar
 RUN chown app:app app.jar
 USER app
 
 EXPOSE 8080
 
-# Liveness/readiness probes: point your orchestrator at /actuator/health/liveness and
-# /actuator/health/readiness (P05.4, ADR OB01/OB05) rather than duplicating that logic in a
-# Docker-level HEALTHCHECK — this image doesn't bundle curl/wget, and those two paths are already
-# the source of truth for "is this instance up" vs. "can this instance serve traffic."
+HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
+  CMD curl -sf http://localhost:8080/actuator/health/readiness || exit 1
+
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
