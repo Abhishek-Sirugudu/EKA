@@ -74,11 +74,11 @@ public class OllamaLlmAdapter implements LlmPort {
     private final MeterRegistry meterRegistry;
 
     public OllamaLlmAdapter(ChatModel chatModel, String defaultModelName) {
-        this(chatModel, defaultModelName, DEFAULT_OVERALL_TIMEOUT, null);
+        this(chatModel, defaultModelName, DEFAULT_OVERALL_TIMEOUT, (MeterRegistry) null);
     }
 
     public OllamaLlmAdapter(ChatModel chatModel, String defaultModelName, long overallTimeoutMs) {
-        this(chatModel, defaultModelName, overallTimeoutMs, null);
+        this(chatModel, defaultModelName, overallTimeoutMs, (MeterRegistry) null);
     }
 
     @Autowired
