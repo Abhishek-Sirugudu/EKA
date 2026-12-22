@@ -24,7 +24,7 @@ ext {
     jjwtVersion      = '0.13.0'
     tikaVersion      = '4.3.0'
     archunitVersion  = '1.5.1'
-    springdocVersion = '2.10.2'
+    springdocVersion = '3.3.0'
     grpcVersion      = '1.75.0'
 }
 
